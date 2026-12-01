@@ -437,7 +437,6 @@ export default function Forum_Post() {
       {associatedEvents.map(associatedEvent => {
         const eventVisible = !hiddenEvents.includes(associatedEvent.id);
         const userStatus = associatedEvent.attendances?.find(a => a.userName === auth.user)?.status;
-        const canAttach = Boolean(auth.user && (associatedEvent.creatorName === auth.user || isModerator(auth.roles)));
         return (
         <Card key={associatedEvent.id} id={`event-${associatedEvent.id}`} sx={{ mb: 4, scrollMarginTop: 80, border: '1px solid rgba(255, 255, 255, 0.08)', bgcolor: 'rgba(255, 255, 255, 0.02)', borderRadius: 2 }}>
           <CardContent sx={{ py: eventVisible ? 3 : 1.5, px: 3 }}>
@@ -490,7 +489,7 @@ export default function Forum_Post() {
               </Typography>
 
               {associatedEvent.reusesForumPost && associatedEvent.description && <ForumContent html={associatedEvent.description} />}
-              {isTeamMember && <PackingSummary event={associatedEvent} canAttach={canAttach} />}
+              {isTeamMember && <PackingSummary event={associatedEvent} />}
 
               <Grid container spacing={2} sx={{ mt: 2.5 }}>
                 {/* YES / Zusagen */}

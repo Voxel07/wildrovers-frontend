@@ -161,12 +161,15 @@ export default function InventoryPage() {
         <InventoryForm item={editor.item} busy={busy} onClose={() => setEditor(null)} onSave={save} />
       )}
       {editor?.kind === 'templates' && (
-        <TemplateForm template={editor.item} inventory={inventory} busy={busy} onClose={() => setEditor(null)} onSave={save} />
+        <TemplateForm template={editor.item} initialName={search.get('eventname') ?? ''}
+          inventory={inventory} busy={busy} onClose={() => setEditor(null)} onSave={save} />
       )}
       <ConfirmDialog
         open={Boolean(deletion)}
         title={deletion?.kind === 'inventory' ? 'Inventargegenstand löschen?' : 'Vorlage löschen?'}
-        message={deletion?.name}
+        message={deletion?.kind === 'templates'
+          ? `${deletion.name} wird aus allen Events mit diesem Namen entfernt. Zusagen und Haken dieser Vorlage gehen verloren.`
+          : deletion?.name}
         onCancel={() => setDeletion(null)}
         onConfirm={remove}
       />

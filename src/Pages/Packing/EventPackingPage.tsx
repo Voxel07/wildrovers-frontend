@@ -4,6 +4,7 @@ import {
   DialogContent, DialogTitle, FormControlLabel, LinearProgress, MenuItem, Stack, TextField, Typography,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
@@ -12,7 +13,9 @@ import { AlertsContext } from '../../components/utils/AlertsManager';
 import ConfirmDialog from '../../components/utils/ConfirmDialog';
 import useAuth from '../../context/useAuth';
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
-import type { EventPackingItem, EventPackingList, InventoryItem, PackingCheck, PackingTemplate } from '../../helper/packing';
+import type {
+  EventPackingItem, EventPackingList, InventoryItem, PackingCheck, PackingOffer, PackingOfferInput, PackingTemplate,
+} from '../../helper/packing';
 import { TemplateForm } from './PackingForms';
 
 interface ContributionEditor {
@@ -73,6 +76,39 @@ function ContributionForm({ item, fromInventory, busy, onClose, onSave }: {
   );
 }
 
+function OfferForm({ offer, busy, onClose, onSave }: {
+  offer: PackingOffer | null;
+  busy: boolean;
+  onClose: () => void;
+  onSave: (fields: PackingOfferInput) => void;
+}) {
+  const [name, setName] = useState(offer?.name ?? '');
+  const [details, setDetails] = useState(offer?.details ?? '');
+
+  return (
+    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="xs">
+      <Box component="form" onSubmit={(event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        onSave({ name, details });
+      }}>
+        <DialogTitle>{offer ? 'Mitbringsel bearbeiten' : 'Mitbringsel eintragen'}</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2}>
+            <TextField autoFocus required label="Was bringst du mit?" value={name} onChange={event => setName(event.target.value)}
+              slotProps={{ htmlInput: { maxLength: 150 } }} />
+            <TextField label="Menge oder Details (optional)" value={details} onChange={event => setDetails(event.target.value)}
+              placeholder="z. B. 2 Kisten" slotProps={{ htmlInput: { maxLength: 200 } }} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose} disabled={busy}>Abbrechen</Button>
+          <Button type="submit" variant="contained" disabled={busy || !name.trim()}>Speichern</Button>
+        </DialogActions>
+      </Box>
+    </Dialog>
+  );
+}
+
 function EventPacking({ eventId }: { eventId: string }) {
   const alerts = use(AlertsContext);
   const [list, setList] = useState<EventPackingList | null>(null);
@@ -82,6 +118,8 @@ function EventPacking({ eventId }: { eventId: string }) {
   const [listEditorOpen, setListEditorOpen] = useState(false);
   const [confirmDetach, setConfirmDetach] = useState(false);
   const [editor, setEditor] = useState<ContributionEditor | null>(null);
+  const [offerEditor, setOfferEditor] = useState<{ offer: PackingOffer | null } | null>(null);
+  const [offerToRemove, setOfferToRemove] = useState<PackingOffer | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -93,14 +131,18 @@ function EventPacking({ eventId }: { eventId: string }) {
     try {
       const { data } = await api.get<EventPackingList>(url, { signal });
       setList(data);
+      const requests: Promise<unknown>[] = [];
       if (data.canAttach) {
-        const response = await api.get<PackingTemplate[]>('/packing/templates', { signal });
-        setTemplates(response.data);
+        requests.push(api.get<PackingTemplate[]>('/packing/templates', { signal }).then(response => {
+          setTemplates(response.data.filter(template => template.name !== data.standardName));
+        }));
       }
-      if (data.canManage) {
-        const response = await api.get<InventoryItem[]>('/packing/inventory', { signal });
-        setInventory(response.data);
+      if (data.canManage && data.name) {
+        requests.push(api.get<InventoryItem[]>('/packing/inventory', { signal }).then(response => {
+          setInventory(response.data);
+        }));
       }
+      await Promise.all(requests);
     } catch (err) {
       if (!signal?.aborted) setError(extractErrorMessage(err));
     } finally {
@@ -121,6 +163,7 @@ function EventPacking({ eventId }: { eventId: string }) {
     try {
       const { data } = await api.post<EventPackingList>(url, { templateId });
       setList(data);
+      await load();
     } catch (err) {
       alerts.current?.showAlert('error', extractErrorMessage(err));
       if (getErrorStatus(err) === 409) await load();
@@ -170,9 +213,109 @@ function EventPacking({ eventId }: { eventId: string }) {
     }
   }
 
-  const shared = list?.items.filter(item => item.shared) ?? [];
-  const personal = list?.items.filter(item => !item.shared) ?? [];
-  const editingItem = editor && shared.find(item => item.id === editor.itemId);
+  async function saveOffer(fields: PackingOfferInput) {
+    if (!offerEditor) return;
+    setBusy(true);
+    try {
+      const { data } = offerEditor.offer
+        ? await api.put<EventPackingList>(`${url}/offers/${offerEditor.offer.id}`, fields)
+        : await api.post<EventPackingList>(`${url}/offers`, fields);
+      setList(data);
+      setOfferEditor(null);
+    } catch (err) {
+      alerts.current?.showAlert('error', extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeOffer(offer: PackingOffer) {
+    setOfferToRemove(null);
+    setBusy(true);
+    try {
+      const { data } = await api.delete<EventPackingList>(`${url}/offers/${offer.id}`);
+      setList(data);
+    } catch (err) {
+      alerts.current?.showAlert('error', extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const editingItem = editor && list && [...list.standardItems, ...list.items].find(item => item.id === editor.itemId);
+
+  function renderItems(items: EventPackingItem[]) {
+    const shared = items.filter(item => item.shared);
+    const personal = items.filter(item => !item.shared);
+    return (
+      <>
+        {shared.length > 0 && (
+          <Stack spacing={2} sx={{ my: 3 }}>
+            <Typography variant="h6" component="h3">Gemeinsames Material</Typography>
+            {shared.map(item => {
+              const packed = item.contributions.reduce((sum, entry) => sum + entry.packedQuantity, 0);
+              const pledged = item.contributions.reduce((sum, entry) => sum + entry.quantity, 0);
+              const myOwn = item.contributions.some(entry => entry.mine && !entry.fromInventory);
+              const myInventory = item.contributions.some(entry => entry.mine && entry.fromInventory);
+              return (
+                <Card key={item.id} variant="outlined">
+                  <CardContent>
+                    <Stack spacing={1}>
+                      <Typography variant="h6" component="h4" sx={{ overflowWrap: 'anywhere' }}>{item.name}</Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {packed} von {item.quantity} gepackt · {pledged} zugesagt
+                      </Typography>
+                      <LinearProgress variant="determinate" value={100 * packed / item.quantity}
+                        aria-label={`${item.name} gepackt`} />
+                      {item.storageLocation && (
+                        <Typography variant="body2" color="text.secondary">
+                          Teaminventar · {item.storageLocation} · {item.inventoryQuantity} Stück im Bestand
+                        </Typography>
+                      )}
+                      {item.contributions.length > 0 && (
+                        <Box component="ul" sx={{ my: 0, pl: 3 }}>
+                          {item.contributions.map(entry => (
+                            <Typography component="li" variant="body2" key={`${entry.member}-${entry.fromInventory}`}>
+                              {entry.mine ? 'Du' : entry.member} · {entry.fromInventory ? 'Teaminventar' : 'eigenes Material'} · {entry.packedQuantity}/{entry.quantity} gepackt
+                            </Typography>
+                          ))}
+                        </Box>
+                      )}
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                        <Button size="small" variant="outlined" disabled={busy || loading || (pledged >= item.quantity && !myOwn)}
+                          onClick={() => setEditor({ itemId: item.id, fromInventory: false })}>
+                          {myOwn ? 'Eigenen Beitrag bearbeiten' : 'Eigenes Material beitragen'}
+                        </Button>
+                        {(item.storageLocation || myInventory) && (
+                          <Button size="small" variant="outlined"
+                            disabled={busy || loading || (pledged >= item.quantity && !myInventory)}
+                            onClick={() => setEditor({ itemId: item.id, fromInventory: true })}>
+                            {myInventory ? 'Inventarbeitrag bearbeiten' : 'Material aus dem Inventar zusagen'}
+                          </Button>
+                        )}
+                      </Box>
+                    </Stack>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </Stack>
+        )}
+        {personal.length > 0 && (
+          <Stack spacing={1} sx={{ my: 3 }}>
+            <Typography variant="h6" component="h3">Meine Packliste</Typography>
+            {personal.map(item => (
+              <FormControlLabel key={item.id} label={`${item.quantity} × ${item.name}`}
+                control={<Checkbox checked={item.checked} disabled={busy || loading} onChange={(event) => {
+                  const quantity = event.target.checked ? item.quantity : 0;
+                  void saveCheck(item, { quantity, packedQuantity: quantity, fromInventory: false });
+                }} />} />
+            ))}
+          </Stack>
+        )}
+      </>
+    );
+  }
 
   return (
     <Container maxWidth="md" sx={{ py: { xs: 3, md: 5 } }}>
@@ -181,105 +324,94 @@ function EventPacking({ eventId }: { eventId: string }) {
         <Button onClick={() => void load()} disabled={loading || busy} startIcon={<RefreshIcon />}>Aktualisieren</Button>
       </Stack>
       <Typography variant="h4" component="h1" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
-        {list?.name ?? 'Event-Packliste'}
+        Packliste{list?.eventTitle ? ` · ${list.eventTitle}` : ''}
       </Typography>
-      {list?.eventTitle && <Typography color="text.secondary" sx={{ mb: 3 }}>{list.eventTitle}</Typography>}
-      {list?.name && list.canManage && (
-        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, mb: 3 }}>
-          <Button variant="outlined" size="small" startIcon={<EditOutlinedIcon />} disabled={busy || loading}
-            onClick={() => setListEditorOpen(true)}>
-            Packliste bearbeiten
-          </Button>
-          <Button variant="outlined" size="small" color="error" startIcon={<LinkOffIcon />} disabled={busy || loading}
-            onClick={() => setConfirmDetach(true)}>
-            Packliste entfernen
-          </Button>
-        </Stack>
-      )}
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {loading && !list && <CircularProgress aria-label="Laden" />}
-      {list && !list.name && !loading && (list.canAttach ? (
-        templates.length > 0 ? (
-          <Stack component="form" onSubmit={attach} spacing={2} sx={{ maxWidth: 450 }}>
-            <TextField select required label="Packlistenvorlage" value={templateId}
-              onChange={event => setTemplateId(Number(event.target.value))}>
-              {templates.map(template => <MenuItem key={template.id} value={template.id}>{template.name}</MenuItem>)}
-            </TextField>
-            <Button type="submit" variant="contained" disabled={busy || !templateId} sx={{ alignSelf: 'flex-start' }}>
-              Packliste anhängen
-            </Button>
+      {list && (
+        <Stack spacing={4} sx={{ mt: 3 }}>
+          <Stack component="section" aria-labelledby="standard-packing" spacing={2}>
+            <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}>
+              <Typography variant="h5" component="h2" id="standard-packing">Standard-Packliste</Typography>
+              <Button component={Link}
+                to={`/inventar?bereich=vorlagen&eventname=${encodeURIComponent(list.eventTitle ?? '')}`} size="small">
+                {list.standardName ? 'Vorlagen verwalten' : 'Vorlage anlegen'}
+              </Button>
+            </Stack>
+            {list.standardName ? renderItems(list.standardItems) : (
+              <Typography color="text.secondary">Für diesen Eventnamen gibt es noch keine Vorlage.</Typography>
+            )}
           </Stack>
-        ) : (
-          <Alert severity="info" action={<Button component={Link} color="inherit" to="/inventar?bereich=vorlagen">Vorlage erstellen</Button>}>
-            Es gibt noch keine Packlistenvorlagen.
-          </Alert>
-        )
-      ) : <Typography>Für dieses Event gibt es noch keine Packliste.</Typography>)}
 
-      {shared.length > 0 && (
-        <Stack spacing={2} sx={{ my: 3 }}>
-          <Typography variant="h5" component="h2">Gemeinsames Material</Typography>
-          {shared.map(item => {
-            const packed = item.contributions.reduce((sum, entry) => sum + entry.packedQuantity, 0);
-            const pledged = item.contributions.reduce((sum, entry) => sum + entry.quantity, 0);
-            const myOwn = item.contributions.some(entry => entry.mine && !entry.fromInventory);
-            const myInventory = item.contributions.some(entry => entry.mine && entry.fromInventory);
-            return (
-              <Card key={item.id} variant="outlined">
+          <Stack component="section" aria-labelledby="event-packing" spacing={2}>
+            <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}>
+              <Typography variant="h5" component="h2" id="event-packing">Mitbringsel für dieses Event</Typography>
+              <Button variant="contained" startIcon={<AddIcon />} disabled={busy || loading}
+                onClick={() => setOfferEditor({ offer: null })}>
+                Mitbringsel eintragen
+              </Button>
+            </Stack>
+            {list.offers.length === 0 && (
+              <Typography color="text.secondary">Für dieses Event hat noch niemand etwas eingetragen.</Typography>
+            )}
+            {list.offers.map(offer => (
+              <Card key={offer.id} variant="outlined">
                 <CardContent>
-                  <Stack spacing={1}>
-                    <Typography variant="h6" component="h3" sx={{ overflowWrap: 'anywhere' }}>{item.name}</Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      {packed} von {item.quantity} gepackt · {pledged} zugesagt
-                    </Typography>
-                    <LinearProgress variant="determinate" value={100 * packed / item.quantity}
-                      aria-label={`${item.name} gepackt`} />
-                    {item.storageLocation && (
+                  <Stack spacing={1} direction={{ xs: 'column', sm: 'row' }} sx={{ justifyContent: 'space-between' }}>
+                    <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                      <Typography variant="h6" component="h3">{offer.name}</Typography>
                       <Typography variant="body2" color="text.secondary">
-                        Teaminventar · {item.storageLocation} · {item.inventoryQuantity} Stück im Bestand
+                        {offer.mine ? `Du (${offer.member})` : offer.member}{offer.details && ` · ${offer.details}`}
                       </Typography>
-                    )}
-                    {item.contributions.length > 0 && (
-                      <Box component="ul" sx={{ my: 0, pl: 3 }}>
-                        {item.contributions.map(entry => (
-                          <Typography component="li" variant="body2" key={`${entry.member}-${entry.fromInventory}`}>
-                            {entry.mine ? 'Du' : entry.member} · {entry.fromInventory ? 'Teaminventar' : 'eigenes Material'} · {entry.packedQuantity}/{entry.quantity} gepackt
-                          </Typography>
-                        ))}
-                      </Box>
-                    )}
-                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                      <Button size="small" variant="outlined" disabled={busy || loading || (pledged >= item.quantity && !myOwn)}
-                        onClick={() => setEditor({ itemId: item.id, fromInventory: false })}>
-                        {myOwn ? 'Eigenen Beitrag bearbeiten' : 'Eigenes Material beitragen'}
-                      </Button>
-                      {(item.storageLocation || myInventory) && (
-                        <Button size="small" variant="outlined"
-                          disabled={busy || loading || (pledged >= item.quantity && !myInventory)}
-                          onClick={() => setEditor({ itemId: item.id, fromInventory: true })}>
-                          {myInventory ? 'Inventarbeitrag bearbeiten' : 'Material aus dem Inventar zusagen'}
-                        </Button>
-                      )}
                     </Box>
+                    {offer.mine && (
+                      <Stack direction="row" spacing={1} sx={{ alignSelf: 'flex-start' }}>
+                        <Button size="small" disabled={busy || loading} onClick={() => setOfferEditor({ offer })}>
+                          Bearbeiten
+                        </Button>
+                        <Button size="small" color="error" disabled={busy || loading} onClick={() => setOfferToRemove(offer)}>
+                          Entfernen
+                        </Button>
+                      </Stack>
+                    )}
                   </Stack>
                 </CardContent>
               </Card>
-            );
-          })}
+            ))}
+
+            {list.name && (
+              <>
+                <Typography variant="h6" component="h3">{list.name}</Typography>
+                {list.canManage && (
+                  <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+                    <Button variant="outlined" size="small" startIcon={<EditOutlinedIcon />} disabled={busy || loading}
+                      onClick={() => setListEditorOpen(true)}>
+                      Zusatzliste bearbeiten
+                    </Button>
+                    <Button variant="outlined" size="small" color="error" startIcon={<LinkOffIcon />} disabled={busy || loading}
+                      onClick={() => setConfirmDetach(true)}>
+                      Zusatzliste entfernen
+                    </Button>
+                  </Stack>
+                )}
+                {renderItems(list.items)}
+              </>
+            )}
+            {list.canAttach && templates.length > 0 && (
+              <Stack component="form" onSubmit={attach} spacing={1} direction={{ xs: 'column', sm: 'row' }}>
+                <TextField select required size="small" label="Zusätzliche Vorlage" value={templateId}
+                  sx={{ minWidth: 220 }} onChange={event => setTemplateId(Number(event.target.value))}>
+                  {templates.map(template => <MenuItem key={template.id} value={template.id}>{template.name}</MenuItem>)}
+                </TextField>
+                <Button type="submit" disabled={busy || loading || !templateId} sx={{ alignSelf: 'flex-start' }}>
+                  Als Zusatzliste kopieren
+                </Button>
+              </Stack>
+            )}
+          </Stack>
         </Stack>
       )}
-      {personal.length > 0 && (
-        <Stack spacing={1} sx={{ my: 3 }}>
-          <Typography variant="h5" component="h2">Meine Packliste</Typography>
-          {personal.map(item => (
-            <FormControlLabel key={item.id} label={`${item.quantity} × ${item.name}`}
-              control={<Checkbox checked={item.checked} disabled={busy || loading} onChange={(event) => {
-                const quantity = event.target.checked ? item.quantity : 0;
-                void saveCheck(item, { quantity, packedQuantity: quantity, fromInventory: false });
-              }} />} />
-          ))}
-        </Stack>
-      )}
+
       {listEditorOpen && list?.name && (
         <TemplateForm
           template={{
@@ -290,18 +422,29 @@ function EventPacking({ eventId }: { eventId: string }) {
           busy={busy}
           title="Packliste des Events bearbeiten"
           nameLabel="Name der Packliste"
-          notice="Änderungen gelten nur für dieses Event, nicht für die Vorlage. Entfernte Gegenstände verlieren ihre Zusagen und Haken."
+          notice="Änderungen gelten nur für dieses Event. Entfernte Gegenstände verlieren ihre Zusagen und Haken."
           onClose={() => setListEditorOpen(false)}
           onSave={fields => void saveList(fields)}
         />
       )}
       <ConfirmDialog
         open={confirmDetach}
-        title="Packliste entfernen?"
-        message="Alle Zusagen und Haken dieser Packliste gehen verloren. Danach kann eine andere Vorlage angehängt werden."
-        confirmLabel="Packliste entfernen"
+        title="Zusatzliste entfernen?"
+        message="Alle Zusagen und Haken dieser Zusatzliste gehen verloren."
+        confirmLabel="Zusatzliste entfernen"
         onConfirm={() => void detachList()}
         onCancel={() => setConfirmDetach(false)}
+      />
+      {offerEditor && (
+        <OfferForm offer={offerEditor.offer} busy={busy} onClose={() => setOfferEditor(null)}
+          onSave={fields => void saveOffer(fields)} />
+      )}
+      <ConfirmDialog
+        open={Boolean(offerToRemove)}
+        title="Mitbringsel entfernen?"
+        message={offerToRemove?.name}
+        onConfirm={() => { if (offerToRemove) void removeOffer(offerToRemove); }}
+        onCancel={() => setOfferToRemove(null)}
       />
       {editor && editingItem && (
         <ContributionForm item={editingItem} fromInventory={editor.fromInventory} busy={busy}

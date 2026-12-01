@@ -12,7 +12,7 @@ export interface InventoryItem extends InventoryFields {
 }
 
 export interface PackingTemplateItem {
-  /** Existing entry of an event's list; kept so its pledges and ticks survive an edit. */
+  /** Existing entry kept so its pledges and ticks survive an edit. */
   id?: number | null;
   name: string;
   quantity: number;
@@ -55,4 +55,20 @@ export interface EventPackingList {
   canManage: boolean;
   name: string | null;
   items: EventPackingItem[];
+  standardName: string | null;
+  standardItems: EventPackingItem[];
+  offers: PackingOffer[];
+}
+
+export interface PackingOfferInput {
+  name: string;
+  details: string;
+}
+
+export interface PackingOffer {
+  id: number;
+  name: string;
+  details: string | null;
+  member: string;
+  mine: boolean;
 }

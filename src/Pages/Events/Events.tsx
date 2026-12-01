@@ -541,7 +541,7 @@ export default function Events() {
                               {event.description}
                             </Typography>
 
-                            {isTeamMember && <PackingSummary event={event} canAttach={canModify} />}
+                            {isTeamMember && <PackingSummary event={event} />}
 
                             {/* Attendance chips – also act as buttons when logged in */}
                             <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>

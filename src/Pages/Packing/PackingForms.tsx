@@ -69,7 +69,7 @@ function newTemplateRow(key: number) {
   return row;
 }
 
-export function TemplateForm({ template, inventory, busy, onClose, onSave, title, nameLabel = 'Vorlagenname', notice }: FormActions & {
+export function TemplateForm({ template, inventory, busy, onClose, onSave, title, nameLabel = 'Eventname', notice, initialName = '' }: FormActions & {
   template: Omit<PackingTemplate, 'id'> | null;
   inventory: InventoryItem[];
   onSave: (fields: Omit<PackingTemplate, 'id'>) => void;
@@ -77,8 +77,9 @@ export function TemplateForm({ template, inventory, busy, onClose, onSave, title
   title?: string;
   nameLabel?: string;
   notice?: string;
+  initialName?: string;
 }) {
-  const [name, setName] = useState(template?.name ?? '');
+  const [name, setName] = useState(template?.name ?? initialName);
   const [rows, setRows] = useState(() => template?.items.map((item, key) => ({ ...item, key })) ?? [newTemplateRow(0)]);
   const [nextKey, setNextKey] = useState(rows.length);
 
@@ -98,6 +99,7 @@ export function TemplateForm({ template, inventory, busy, onClose, onSave, title
           <Stack spacing={2}>
             {notice && <Alert severity="info">{notice}</Alert>}
             <TextField autoFocus required label={nameLabel} value={name} onChange={e => setName(e.target.value)}
+              helperText={title ? undefined : 'Gilt automatisch für Events mit diesem Namen.'}
               slotProps={{ htmlInput: { maxLength: 150 } }} />
             {rows.map(item => (
               <Stack key={item.key} spacing={1.5} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2 }}>

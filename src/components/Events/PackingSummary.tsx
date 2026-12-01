@@ -3,14 +3,13 @@ import ChecklistIcon from '@mui/icons-material/Checklist';
 import { Link } from 'react-router-dom';
 import type { WrEvent } from '../../types';
 
-export default function PackingSummary({ event, canAttach }: { event: WrEvent; canAttach: boolean }) {
+export default function PackingSummary({ event }: { event: WrEvent }) {
   const progress = event.packingProgress;
-  if (!progress && !canAttach) return null;
 
   return (
     <Box sx={{ my: 2 }}>
       <Button component={Link} to={`/events/${event.id}/packliste`} startIcon={<ChecklistIcon />} size="small">
-        {progress ? `Packliste · ${progress.name}` : 'Packliste anhängen'}
+        Packliste
       </Button>
       {progress && progress.sharedRequired > 0 && (
         <Box sx={{ px: 1, maxWidth: 340 }}>
