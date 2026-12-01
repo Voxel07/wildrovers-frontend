@@ -5,10 +5,13 @@ export interface InventoryFields {
   purchaseDate: string | null;
   purchaseLocation: string | null;
   purchasePrice: number | null;
+  category: string | null;
+  unitPrice: number | null;
 }
 
 export interface InventoryItem extends InventoryFields {
   id: number;
+  totalPrice: number | null;
 }
 
 export interface PackingTemplateItem {
@@ -18,11 +21,14 @@ export interface PackingTemplateItem {
   quantity: number;
   shared: boolean;
   inventoryId: number | null;
+  category: string | null;
+  unitPrice: number | null;
 }
 
 export interface PackingTemplate {
   id: number;
   name: string;
+  category: string | null;
   items: PackingTemplateItem[];
 }
 
@@ -45,6 +51,10 @@ export interface EventPackingItem {
   inventoryId: number | null;
   storageLocation: string | null;
   inventoryQuantity: number | null;
+  category: string | null;
+  unitPrice: number | null;
+  inventoryCategory: string | null;
+  inventoryUnitPrice: number | null;
   checked: boolean;
   contributions: PackingContribution[];
 }
@@ -54,6 +64,7 @@ export interface EventPackingList {
   canAttach: boolean;
   canManage: boolean;
   name: string | null;
+  category: string | null;
   items: EventPackingItem[];
   standardName: string | null;
   standardItems: EventPackingItem[];
@@ -63,12 +74,37 @@ export interface EventPackingList {
 export interface PackingOfferInput {
   name: string;
   details: string;
+  category: string;
 }
 
 export interface PackingOffer {
   id: number;
   name: string;
   details: string | null;
+  category: string | null;
   member: string;
   mine: boolean;
+}
+
+const euro = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+const euroUnit = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 6 });
+
+export function packingPrice(value: number | null, perUnit = false): string {
+  return value == null ? '—' : (perUnit ? euroUnit : euro).format(value);
+}
+
+export function packingTotal(quantity: number, price: number | null): number | null {
+  if (price == null || !Number.isInteger(quantity) || quantity < 0 || !Number.isFinite(price)
+    || price < 0 || price >= 10_000_000_000) return null;
+  // Prices have up to six decimal places. Round the extended price once to cents.
+  const [whole, fraction = ''] = price.toFixed(6).split('.');
+  const millionths = BigInt(whole + fraction) * BigInt(quantity);
+  return Number((millionths + 5000n) / 10000n) / 100;
+}
+
+export function packingMatches(search: string, ...fields: (string | null | undefined)[]): boolean {
+  const normalize = (value: string) => value.toLocaleLowerCase('de-DE').normalize('NFD').replace(/\p{Diacritic}/gu, '');
+  const terms = normalize(search.trim()).split(/\s+/);
+  const text = normalize(fields.filter(Boolean).join(' '));
+  return terms.every(term => text.includes(term));
 }

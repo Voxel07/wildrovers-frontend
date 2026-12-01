@@ -1,7 +1,8 @@
-import { use, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, use, useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
-  Alert, Box, Button, Card, CardContent, Checkbox, CircularProgress, Container, Dialog, DialogActions,
-  DialogContent, DialogTitle, FormControlLabel, LinearProgress, MenuItem, Stack, TextField, Typography,
+  Alert, Box, Button, Checkbox, CircularProgress, Container, Dialog, DialogActions,
+  DialogContent, DialogTitle, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  TextField, Typography,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AddIcon from '@mui/icons-material/Add';
@@ -17,6 +18,7 @@ import type {
   EventPackingItem, EventPackingList, InventoryItem, PackingCheck, PackingOffer, PackingOfferInput, PackingTemplate,
 } from '../../helper/packing';
 import { TemplateForm } from './PackingForms';
+import { packingMatches, packingPrice, packingTotal } from '../../helper/packing';
 
 interface ContributionEditor {
   itemId: number;
@@ -84,18 +86,21 @@ function OfferForm({ offer, busy, onClose, onSave }: {
 }) {
   const [name, setName] = useState(offer?.name ?? '');
   const [details, setDetails] = useState(offer?.details ?? '');
+  const [category, setCategory] = useState(offer?.category ?? '');
 
   return (
     <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="xs">
       <Box component="form" onSubmit={(event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        onSave({ name, details });
+        onSave({ name, details, category });
       }}>
         <DialogTitle>{offer ? 'Mitbringsel bearbeiten' : 'Mitbringsel eintragen'}</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={2}>
             <TextField autoFocus required label="Was bringst du mit?" value={name} onChange={event => setName(event.target.value)}
               slotProps={{ htmlInput: { maxLength: 150 } }} />
+            <TextField label="Kategorie" value={category} onChange={event => setCategory(event.target.value)}
+              slotProps={{ htmlInput: { maxLength: 100 } }} />
             <TextField label="Menge oder Details (optional)" value={details} onChange={event => setDetails(event.target.value)}
               placeholder="z. B. 2 Kisten" slotProps={{ htmlInput: { maxLength: 200 } }} />
           </Stack>
@@ -113,6 +118,7 @@ function EventPacking({ eventId }: { eventId: string }) {
   const alerts = use(AlertsContext);
   const [list, setList] = useState<EventPackingList | null>(null);
   const [templates, setTemplates] = useState<PackingTemplate[]>([]);
+  const [assemblies, setAssemblies] = useState<PackingTemplate[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [templateId, setTemplateId] = useState<number | ''>('');
   const [listEditorOpen, setListEditorOpen] = useState(false);
@@ -123,6 +129,8 @@ function EventPacking({ eventId }: { eventId: string }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const [expandedItem, setExpandedItem] = useState<number | null>(null);
   const url = `/packing/events/${eventId}`;
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -140,6 +148,9 @@ function EventPacking({ eventId }: { eventId: string }) {
       if (data.canManage && data.name) {
         requests.push(api.get<InventoryItem[]>('/packing/inventory', { signal }).then(response => {
           setInventory(response.data);
+        }));
+        requests.push(api.get<PackingTemplate[]>('/packing/assemblies', { signal }).then(response => {
+          setAssemblies(response.data);
         }));
       }
       await Promise.all(requests);
@@ -244,81 +255,114 @@ function EventPacking({ eventId }: { eventId: string }) {
 
   const editingItem = editor && list && [...list.standardItems, ...list.items].find(item => item.id === editor.itemId);
 
-  function renderItems(items: EventPackingItem[]) {
-    const shared = items.filter(item => item.shared);
-    const personal = items.filter(item => !item.shared);
+  const offers = list?.offers.filter(offer => packingMatches(query, offer.name, offer.category, offer.member, offer.details)) ?? [];
+
+  function renderItems(items: EventPackingItem[], label: string) {
+    const visible = items.filter(item => packingMatches(query, item.name, item.category ?? item.inventoryCategory,
+      item.storageLocation, ...item.contributions.map(entry => entry.member)));
     return (
-      <>
-        {shared.length > 0 && (
-          <Stack spacing={2} sx={{ my: 3 }}>
-            <Typography variant="h6" component="h3">Gemeinsames Material</Typography>
-            {shared.map(item => {
+      <TableContainer component={Paper} variant="outlined">
+        <Table size="small" aria-label={label}>
+          <TableHead sx={{ bgcolor: 'action.hover' }}>
+            <TableRow>
+              <TableCell>Gegenstand</TableCell>
+              <TableCell>Kategorie</TableCell>
+              <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>Gepackt</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {visible.map(item => {
               const packed = item.contributions.reduce((sum, entry) => sum + entry.packedQuantity, 0);
               const pledged = item.contributions.reduce((sum, entry) => sum + entry.quantity, 0);
               const myOwn = item.contributions.some(entry => entry.mine && !entry.fromInventory);
               const myInventory = item.contributions.some(entry => entry.mine && entry.fromInventory);
+              const price = item.unitPrice ?? item.inventoryUnitPrice;
+              const open = expandedItem === item.id;
               return (
-                <Card key={item.id} variant="outlined">
-                  <CardContent>
-                    <Stack spacing={1}>
-                      <Typography variant="h6" component="h4" sx={{ overflowWrap: 'anywhere' }}>{item.name}</Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        {packed} von {item.quantity} gepackt · {pledged} zugesagt
+                <Fragment key={item.id}>
+                  <TableRow hover>
+                    <TableCell component="th" scope="row">
+                      <Button size="small" aria-expanded={open} onClick={() => setExpandedItem(open ? null : item.id)}
+                        sx={{ p: 0, textAlign: 'left', justifyContent: 'flex-start', textTransform: 'none', lineHeight: 1.4 }}>
+                        {item.name}
+                      </Button>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                        {item.shared ? 'Team' : 'Pro Person'}
                       </Typography>
-                      <LinearProgress variant="determinate" value={100 * packed / item.quantity}
-                        aria-label={`${item.name} gepackt`} />
-                      {item.storageLocation && (
-                        <Typography variant="body2" color="text.secondary">
-                          Teaminventar · {item.storageLocation} · {item.inventoryQuantity} Stück im Bestand
-                        </Typography>
+                    </TableCell>
+                    <TableCell>{item.category ?? item.inventoryCategory ?? '—'}</TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      {item.shared ? (
+                        <>
+                          {packed} / {item.quantity}
+                          {pledged > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                            {pledged} zugesagt
+                          </Typography>}
+                        </>
+                      ) : (
+                        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'flex-end' }}>
+                          <Typography variant="body2">{item.quantity} ×</Typography>
+                          <Checkbox size="small" checked={item.checked} disabled={busy || loading}
+                            slotProps={{ input: { 'aria-label': item.name + ' gepackt' } }}
+                            onChange={event => {
+                              const quantity = event.target.checked ? item.quantity : 0;
+                              void saveCheck(item, { quantity, packedQuantity: quantity, fromInventory: false });
+                            }} />
+                        </Stack>
                       )}
-                      {item.contributions.length > 0 && (
-                        <Box component="ul" sx={{ my: 0, pl: 3 }}>
-                          {item.contributions.map(entry => (
-                            <Typography component="li" variant="body2" key={`${entry.member}-${entry.fromInventory}`}>
-                              {entry.mine ? 'Du' : entry.member} · {entry.fromInventory ? 'Teaminventar' : 'eigenes Material'} · {entry.packedQuantity}/{entry.quantity} gepackt
+                    </TableCell>
+                  </TableRow>
+                  {open && (
+                    <TableRow>
+                      <TableCell colSpan={3} sx={{ bgcolor: 'action.hover', py: 1.25 }}>
+                        <Stack spacing={0.75} sx={{ overflowWrap: 'anywhere' }}>
+                          {item.storageLocation && (
+                            <Typography variant="body2" color="text.secondary">
+                              {item.storageLocation} · {item.inventoryQuantity} Stück im Teaminventar
                             </Typography>
-                          ))}
-                        </Box>
-                      )}
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                        <Button size="small" variant="outlined" disabled={busy || loading || (pledged >= item.quantity && !myOwn)}
-                          onClick={() => setEditor({ itemId: item.id, fromInventory: false })}>
-                          {myOwn ? 'Eigenen Beitrag bearbeiten' : 'Eigenes Material beitragen'}
-                        </Button>
-                        {(item.storageLocation || myInventory) && (
-                          <Button size="small" variant="outlined"
-                            disabled={busy || loading || (pledged >= item.quantity && !myInventory)}
-                            onClick={() => setEditor({ itemId: item.id, fromInventory: true })}>
-                            {myInventory ? 'Inventarbeitrag bearbeiten' : 'Material aus dem Inventar zusagen'}
-                          </Button>
-                        )}
-                      </Box>
-                    </Stack>
-                  </CardContent>
-                </Card>
+                          )}
+                          <Typography variant="body2" color="text.secondary">
+                            Stückpreis {packingPrice(price, true)} · Gesamt {packingPrice(packingTotal(item.quantity, price))}
+                          </Typography>
+                          {item.contributions.length > 0 && (
+                            <Box component="ul" sx={{ my: 0, pl: 2.5 }}>
+                              {item.contributions.map(entry => (
+                                <Typography component="li" variant="body2" key={entry.member + '-' + entry.fromInventory}>
+                                  {entry.mine ? 'Du' : entry.member} · {entry.fromInventory ? 'Teaminventar' : 'eigenes Material'} · {entry.packedQuantity}/{entry.quantity} gepackt
+                                </Typography>
+                              ))}
+                            </Box>
+                          )}
+                          {item.shared && (
+                            <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+                              <Button size="small" variant="outlined" disabled={busy || loading || (pledged >= item.quantity && !myOwn)}
+                                onClick={() => setEditor({ itemId: item.id, fromInventory: false })}>
+                                {myOwn ? 'Eigenen Beitrag bearbeiten' : 'Eigenes Material zusagen'}
+                              </Button>
+                              {(item.storageLocation || myInventory) && (
+                                <Button size="small" variant="outlined" disabled={busy || loading || (pledged >= item.quantity && !myInventory)}
+                                  onClick={() => setEditor({ itemId: item.id, fromInventory: true })}>
+                                  {myInventory ? 'Inventarbeitrag bearbeiten' : 'Teaminventar zusagen'}
+                                </Button>
+                              )}
+                            </Stack>
+                          )}
+                        </Stack>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
               );
             })}
-          </Stack>
-        )}
-        {personal.length > 0 && (
-          <Stack spacing={1} sx={{ my: 3 }}>
-            <Typography variant="h6" component="h3">Meine Packliste</Typography>
-            {personal.map(item => (
-              <FormControlLabel key={item.id} label={`${item.quantity} × ${item.name}`}
-                control={<Checkbox checked={item.checked} disabled={busy || loading} onChange={(event) => {
-                  const quantity = event.target.checked ? item.quantity : 0;
-                  void saveCheck(item, { quantity, packedQuantity: quantity, fromInventory: false });
-                }} />} />
-            ))}
-          </Stack>
-        )}
-      </>
+            {visible.length === 0 && <TableRow><TableCell colSpan={3}>Keine passenden Gegenstände.</TableCell></TableRow>}
+          </TableBody>
+        </Table>
+      </TableContainer>
     );
   }
 
   return (
-    <Container maxWidth="md" sx={{ py: { xs: 3, md: 5 } }}>
+    <Container maxWidth="lg" sx={{ py: { xs: 2, md: 4 } }}>
       <Stack direction="row" sx={{ justifyContent: 'space-between', mb: 2 }}>
         <Button component={Link} to="/events" startIcon={<ArrowBackIcon />}>Events</Button>
         <Button onClick={() => void load()} disabled={loading || busy} startIcon={<RefreshIcon />}>Aktualisieren</Button>
@@ -329,7 +373,8 @@ function EventPacking({ eventId }: { eventId: string }) {
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {loading && !list && <CircularProgress aria-label="Laden" />}
       {list && (
-        <Stack spacing={4} sx={{ mt: 3 }}>
+        <Stack spacing={2.5} sx={{ mt: 2 }}>
+          <TextField fullWidth size="small" label="Packliste durchsuchen" value={query} onChange={event => setQuery(event.target.value)} />
           <Stack component="section" aria-labelledby="standard-packing" spacing={2}>
             <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}>
               <Typography variant="h5" component="h2" id="standard-packing">Standard-Packliste</Typography>
@@ -338,7 +383,7 @@ function EventPacking({ eventId }: { eventId: string }) {
                 {list.standardName ? 'Vorlagen verwalten' : 'Vorlage anlegen'}
               </Button>
             </Stack>
-            {list.standardName ? renderItems(list.standardItems) : (
+            {list.standardName ? renderItems(list.standardItems, 'Standard-Packliste') : (
               <Typography color="text.secondary">Für diesen Eventnamen gibt es noch keine Vorlage.</Typography>
             )}
           </Stack>
@@ -351,33 +396,47 @@ function EventPacking({ eventId }: { eventId: string }) {
                 Mitbringsel eintragen
               </Button>
             </Stack>
-            {list.offers.length === 0 && (
-              <Typography color="text.secondary">Für dieses Event hat noch niemand etwas eingetragen.</Typography>
+            {list.offers.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">Für dieses Event hat noch niemand etwas eingetragen.</Typography>
+            ) : (
+              <TableContainer component={Paper} variant="outlined">
+                <Table size="small" aria-label="Mitbringsel für dieses Event">
+                  <TableHead sx={{ bgcolor: 'action.hover' }}>
+                    <TableRow>
+                      <TableCell>Mitbringsel</TableCell><TableCell>Kategorie</TableCell><TableCell>Von</TableCell>
+                      <TableCell align="right">Aktionen</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {offers.map(offer => (
+                      <TableRow key={offer.id} hover>
+                        <TableCell component="th" scope="row">
+                          {offer.name}
+                          {offer.details && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                            {offer.details}
+                          </Typography>}
+                        </TableCell>
+                        <TableCell>{offer.category || '—'}</TableCell>
+                        <TableCell>{offer.mine ? 'Du' : offer.member}</TableCell>
+                        <TableCell align="right">
+                          {offer.mine && (
+                            <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ justifyContent: 'flex-end' }}>
+                              <Button size="small" disabled={busy || loading} onClick={() => setOfferEditor({ offer })}>
+                                Bearbeiten
+                              </Button>
+                              <Button size="small" color="error" disabled={busy || loading} onClick={() => setOfferToRemove(offer)}>
+                                Entfernen
+                              </Button>
+                            </Stack>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {offers.length === 0 && <TableRow><TableCell colSpan={4}>Keine passenden Mitbringsel.</TableCell></TableRow>}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             )}
-            {list.offers.map(offer => (
-              <Card key={offer.id} variant="outlined">
-                <CardContent>
-                  <Stack spacing={1} direction={{ xs: 'column', sm: 'row' }} sx={{ justifyContent: 'space-between' }}>
-                    <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                      <Typography variant="h6" component="h3">{offer.name}</Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        {offer.mine ? `Du (${offer.member})` : offer.member}{offer.details && ` · ${offer.details}`}
-                      </Typography>
-                    </Box>
-                    {offer.mine && (
-                      <Stack direction="row" spacing={1} sx={{ alignSelf: 'flex-start' }}>
-                        <Button size="small" disabled={busy || loading} onClick={() => setOfferEditor({ offer })}>
-                          Bearbeiten
-                        </Button>
-                        <Button size="small" color="error" disabled={busy || loading} onClick={() => setOfferToRemove(offer)}>
-                          Entfernen
-                        </Button>
-                      </Stack>
-                    )}
-                  </Stack>
-                </CardContent>
-              </Card>
-            ))}
 
             {list.name && (
               <>
@@ -394,7 +453,7 @@ function EventPacking({ eventId }: { eventId: string }) {
                     </Button>
                   </Stack>
                 )}
-                {renderItems(list.items)}
+                {renderItems(list.items, list.name)}
               </>
             )}
             {list.canAttach && templates.length > 0 && (
@@ -416,9 +475,13 @@ function EventPacking({ eventId }: { eventId: string }) {
         <TemplateForm
           template={{
             name: list.name,
-            items: list.items.map(({ id, name, quantity, shared, inventoryId }) => ({ id, name, quantity, shared, inventoryId })),
+            category: list.category,
+            items: list.items.map(({ id, name, quantity, shared, inventoryId, category, unitPrice }) => ({
+              id, name, quantity, shared, inventoryId, category, unitPrice,
+            })),
           }}
           inventory={inventory}
+          assemblies={assemblies}
           busy={busy}
           title="Packliste des Events bearbeiten"
           nameLabel="Name der Packliste"
