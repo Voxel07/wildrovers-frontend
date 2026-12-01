@@ -8,6 +8,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
+import MenuItem from '@mui/material/MenuItem';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
@@ -17,7 +18,7 @@ import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 
 import PollDateGenerator from './PollDateGenerator';
 import { formatDateOptionLabel } from '../../helper/pollDates';
-import { filledOptions, makePollOption, type PollForm, type PollOptionForm } from '../../helper/pollForm';
+import { filledOptions, makePollOption, pollToday, type PollForm, type PollOptionForm } from '../../helper/pollForm';
 import type { GeneratedDateOption } from '../../helper/pollDates';
 
 interface PollOptionsEditorProps {
@@ -26,13 +27,14 @@ interface PollOptionsEditorProps {
   /** Let the date generator replace all options (off when editing a poll that may have votes). */
   allowReplace?: boolean;
   autoFocus?: boolean;
+  canSetDeadline?: boolean;
 }
 
 /**
  * Question, options and settings of a poll; used by every poll dialog. Controlled: `value` is
  * the form model from helper/pollForm.ts, every change goes through `onChange`.
  */
-export default function PollOptionsEditor({ value, onChange, allowReplace = true, autoFocus = false }: PollOptionsEditorProps) {
+export default function PollOptionsEditor({ value, onChange, allowReplace = true, autoFocus = false, canSetDeadline = true }: PollOptionsEditorProps) {
   const [generatorOpen, setGeneratorOpen] = useState(false);
   const { question, options, allowMultiple, anonymous } = value;
 
@@ -136,6 +138,30 @@ export default function PollOptionsEditor({ value, onChange, allowReplace = true
       >
         Option hinzufügen
       </Button>
+
+      <Stack spacing={2} sx={{ mb: 2 }}>
+        <TextField
+          select
+          label="Abstimmungsende"
+          value={value.closingDate === null ? 'manual' : 'date'}
+          onChange={e => update({ closingDate: e.target.value === 'manual' ? null : '' })}
+          disabled={!canSetDeadline}
+        >
+          <MenuItem value="manual">Manuell durch den Ersteller</MenuItem>
+          <MenuItem value="date">An einem festen Datum</MenuItem>
+        </TextField>
+        {value.closingDate !== null && (
+          <TextField
+            type="date"
+            label="Letzter Tag der Abstimmung"
+            helperText="Abstimmung bis zum Ende des Tages (Europe/Berlin)"
+            value={value.closingDate}
+            onChange={e => update({ closingDate: e.target.value })}
+            disabled={!canSetDeadline}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: pollToday() } }}
+          />
+        )}
+      </Stack>
 
       <Box>
         <FormControlLabel

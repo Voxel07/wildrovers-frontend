@@ -20,16 +20,24 @@ export interface PollForm {
   options: PollOptionForm[];
   allowMultiple: boolean;
   anonymous: boolean;
+  closingDate: string | null;
 }
 
 export interface PollPayload {
   question: string;
   allowMultiple: boolean;
   anonymous: boolean;
+  closingDate: string | null;
   options: Array<{ id: number | null; optionText: string; optionDate: string | null; optionEndDate: string | null }>;
 }
 
 let nextOptionKey = 0;
+
+const berlinDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', dateStyle: 'short' });
+
+export function pollToday(): string {
+  return berlinDate.format();
+}
 
 export function makePollOption(fields: Partial<Omit<PollOptionForm, 'key'>> = {}): PollOptionForm {
   return {
@@ -49,6 +57,7 @@ export function createEmptyPoll(): PollForm {
     options: [makePollOption(), makePollOption()],
     allowMultiple: false,
     anonymous: false,
+    closingDate: null,
   };
 }
 
@@ -65,6 +74,7 @@ export function pollFromServer(poll: Poll | null | undefined): PollForm {
     })),
     allowMultiple: Boolean(poll?.allowMultiple),
     anonymous: Boolean(poll?.anonymous),
+    closingDate: poll?.closingDate ?? null,
   };
 }
 
@@ -76,6 +86,9 @@ export function filledOptions(poll: PollForm): PollOptionForm[] {
 /** @returns an error message for the user, or null if the poll can be saved */
 export function validatePoll(poll: PollForm): string | null {
   if (!poll.question.trim()) return 'Bitte gib eine Umfrage-Frage ein.';
+  if (poll.closingDate !== null && (!poll.closingDate || poll.closingDate < pollToday())) {
+    return 'Bitte wähle für das Abstimmungsende heute oder ein späteres Datum.';
+  }
   const filled = filledOptions(poll);
   if (filled.length < 2) return 'Bitte gib mindestens 2 Optionen ein.';
   if (filled.length > MAX_POLL_OPTIONS) return `Eine Umfrage darf höchstens ${MAX_POLL_OPTIONS} Optionen haben.`;
@@ -88,6 +101,7 @@ export function toPollPayload(poll: PollForm): PollPayload {
     question: poll.question.trim(),
     allowMultiple: poll.allowMultiple,
     anonymous: poll.anonymous,
+    closingDate: poll.closingDate,
     options: filledOptions(poll).map((o) => ({
       id: o.id,
       optionText: o.optionText.trim(),

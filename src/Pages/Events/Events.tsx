@@ -3,8 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import useAuth from '../../context/useAuth';
 import api, { extractErrorMessage } from '../../helper/api';
-import { isModerator } from '../../helper/converter';
+import { hasRequiredRole, isModerator } from '../../helper/converter';
 import EventFormDialog, { type EventFormValues } from '../../components/Events/EventFormDialog';
+import PackingSummary from '../../components/Events/PackingSummary';
 import type { AttendanceStatus, User, WrEvent } from '../../types';
 import type { SvgIconProps } from '@mui/material/SvgIcon';
 
@@ -72,13 +73,13 @@ function PermissionNotice({ icon: Icon, text }: { icon: ElementType<SvgIconProps
 }
 
 export default function Events() {
-  const { auth } = useAuth();
+  const { auth, ready } = useAuth();
   const alertsManagerRef = use(AlertsContext);
   const isLoggedIn = auth.isAuthenticated;
   // Vorstand and Admin may edit or delete what others created, as in the backend.
   const canModerate = isModerator(auth?.roles);
   const currentUsername = auth?.user;
-  const isTeamMember = isLoggedIn && ['Frischling', 'Mitglied', 'Vorstand', 'Admin'].includes(auth.roles ?? '');
+  const isTeamMember = isLoggedIn && hasRequiredRole(auth.roles, 'Frischling');
   const canManageAttendance = isLoggedIn && canModerate;
 
   const [events, setEvents] = useState<WrEvent[]>([]);
@@ -123,8 +124,8 @@ export default function Events() {
   }, [eventYears]);
 
   useEffect(() => {
-    fetchEvents(selectedYear);
-  }, [selectedYear]);
+    if (ready) fetchEvents(selectedYear);
+  }, [selectedYear, ready, auth.userId, auth.roles]);
 
   const handleOpenAdd = () => {
     setModal(m => ({ open: true, eventId: null, initialValues: {}, key: m.key + 1 }));
@@ -518,6 +519,8 @@ export default function Events() {
                             <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7, whiteSpace: 'pre-wrap', mb: 2 }}>
                               {event.description}
                             </Typography>
+
+                            {isTeamMember && <PackingSummary event={event} canAttach={canModify} />}
 
                             {/* Attendance chips – also act as buttons when logged in */}
                             <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>

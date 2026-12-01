@@ -44,10 +44,12 @@ import Post from '../../components/Forum/Post';
 import Answer from '../../components/Forum/Answer';
 import PollWidget from '../../components/Forum/PollWidget';
 import PollOptionsEditor from '../../components/Forum/PollOptionsEditor';
+import ForumContent from '../../components/Forum/ForumContent';
+import PackingSummary from '../../components/Events/PackingSummary';
 import { createEmptyPoll, toPollPayload, validatePoll } from '../../helper/pollForm';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import useAuth from '../../context/useAuth';
-import { convertTimestamp, isModerator } from '../../helper/converter';
+import { convertTimestamp, hasRequiredRole, isModerator } from '../../helper/converter';
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
 import ForumChips from '../../components/Forum/ForumChips';
 import type { AttendanceStatus, EventAttendance, ForumAnswer, ForumPost, WrEvent } from '../../types';
@@ -56,16 +58,16 @@ interface FetchState {
   post: ForumPost | null;
   answers: ForumAnswer[];
   answerTotal: number;
-  associatedEvent: WrEvent | null;
+  associatedEvents: WrEvent[];
   loading: boolean;
 }
 
 type FetchAction =
   | { type: 'FETCH_START' }
-  | { type: 'FETCH_SUCCESS'; payload: { post: ForumPost | null; answers: ForumAnswer[]; answerTotal: number; associatedEvent: WrEvent | null } }
+  | { type: 'FETCH_SUCCESS'; payload: Omit<FetchState, 'loading'> }
   | { type: 'FETCH_FAILURE' }
-  | { type: 'OPTIMISTIC_ATTENDANCE'; payload: { userName: string | null; status: AttendanceStatus } }
-  | { type: 'REVERT_EVENT'; payload: WrEvent | null };
+  | { type: 'OPTIMISTIC_ATTENDANCE'; payload: { eventId: number; userName: string | null; status: AttendanceStatus } }
+  | { type: 'REVERT_EVENT'; payload: WrEvent };
 
 const ANSWERS_PER_PAGE = 50;
 
@@ -73,7 +75,7 @@ const initialFetchState: FetchState = {
   post: null,
   answers: [],
   answerTotal: 0,
-  associatedEvent: null,
+  associatedEvents: [],
   loading: true,
 };
 
@@ -85,16 +87,13 @@ function fetchReducer(state: FetchState, action: FetchAction): FetchState {
         loading: true,
         post: null,
         answers: [],
-        associatedEvent: null,
+        associatedEvents: [],
       };
     case 'FETCH_SUCCESS':
       return {
         ...state,
         loading: false,
-        post: action.payload.post,
-        answers: action.payload.answers,
-        answerTotal: action.payload.answerTotal,
-        associatedEvent: action.payload.associatedEvent,
+        ...action.payload,
       };
     case 'FETCH_FAILURE':
       return {
@@ -102,10 +101,11 @@ function fetchReducer(state: FetchState, action: FetchAction): FetchState {
         loading: false,
       };
     case 'OPTIMISTIC_ATTENDANCE': {
-      if (!state.associatedEvent) return state;
-      const { userName, status } = action.payload;
+      const { eventId, userName, status } = action.payload;
+      const event = state.associatedEvents.find(item => item.id === eventId);
+      if (!event) return state;
 
-      const updatedAttendances: EventAttendance[] = [...(state.associatedEvent.attendances || [])];
+      const updatedAttendances: EventAttendance[] = [...(event.attendances || [])];
       const existingIndex = updatedAttendances.findIndex(a => a.userName === userName);
       if (existingIndex > -1) {
         updatedAttendances[existingIndex] = {
@@ -119,22 +119,21 @@ function fetchReducer(state: FetchState, action: FetchAction): FetchState {
         });
       }
 
-      let updatedNonRespondents = [...(state.associatedEvent.nonRespondents || [])];
-      updatedNonRespondents = updatedNonRespondents.filter(name => name !== userName);
+      const updatedNonRespondents = (event.nonRespondents || []).filter(name => name !== userName);
 
       return {
         ...state,
-        associatedEvent: {
-          ...state.associatedEvent,
+        associatedEvents: state.associatedEvents.map(item => item.id === eventId ? {
+          ...event,
           attendances: updatedAttendances,
           nonRespondents: updatedNonRespondents
-        }
+        } : item)
       };
     }
     case 'REVERT_EVENT':
       return {
         ...state,
-        associatedEvent: action.payload
+        associatedEvents: state.associatedEvents.map(event => event.id === action.payload.id ? action.payload : event)
       };
     default:
       return state;
@@ -148,15 +147,14 @@ export default function Forum_Post() {
   const alertsManagerRef = use(AlertsContext);
 
   const [state, dispatch] = useReducer(fetchReducer, initialFetchState);
-  const { post, answers, answerTotal, associatedEvent, loading } = state;
+  const { post, answers, answerTotal, associatedEvents, loading } = state;
   const [answerPage, setAnswerPage] = useState(1);
   const answerPageRef = useRef(1);
   const requestGeneration = useRef(0);
   const answerPageCount = Math.ceil(answerTotal / ANSWERS_PER_PAGE);
-  const userStatus = associatedEvent?.attendances?.find(a => a.userName === auth.user)?.status;
 
   const isLoggedIn = auth.isAuthenticated;
-  const isTeamMember = isLoggedIn && ['Frischling', 'Mitglied', 'Vorstand', 'Admin'].includes(auth.roles ?? '');
+  const isTeamMember = isLoggedIn && hasRequiredRole(auth.roles, 'Frischling');
 
   // Reply State
   const [replyContent, setReplyContent, clearReplyDraft] = useSessionDraft(`draft:answer:${id}`, '');
@@ -167,7 +165,7 @@ export default function Forum_Post() {
   // Poll Dialog State
   const [createPollOpen, setCreatePollOpen] = useState(false);
   const [pollsVisible, setPollsVisible] = useState(true);
-  const [eventVisible, setEventVisible] = useState(true);
+  const [hiddenEvents, setHiddenEvents] = useState<number[]>([]);
   const [pollForm, setPollForm] = useState(createEmptyPoll);
   const [submittingPoll, setSubmittingPoll] = useState(false);
   const [deletePollId, setDeletePollId] = useState<number | null>(null);
@@ -239,7 +237,7 @@ export default function Forum_Post() {
     Promise.all([
       api.get<ForumPost[]>("/forum/post", { params: { post: id } }),
       api.get<ForumAnswer[]>("/forum/answer", { params: { post: id, page: page - 1, size: ANSWERS_PER_PAGE } }),
-      api.get<WrEvent>(`/event/by-post/${id}`).then(res => res.status === 204 ? null : res.data),
+      api.get<WrEvent[]>(`/event/for-post/${id}`),
     ])
       .then(([postRes, answersRes, eventData]) => {
         if (generation !== requestGeneration.current) return;
@@ -251,7 +249,7 @@ export default function Forum_Post() {
             post: postRes.data?.[0] ?? null,
             answers: answerList,
             answerTotal: Number(answersRes.headers?.['x-total-count'] ?? answerList.length),
-            associatedEvent: eventData,
+            associatedEvents: eventData.data,
           },
         });
       })
@@ -311,16 +309,14 @@ export default function Forum_Post() {
       });
   };
 
-  const handleAttendance = (status: AttendanceStatus) => {
-    if (!associatedEvent) return;
-
+  const handleAttendance = (associatedEvent: WrEvent, status: AttendanceStatus) => {
     // Backup current associatedEvent in case of failure
     const backupEvent = associatedEvent;
 
     // Optimistically update the UI state
     dispatch({
       type: 'OPTIMISTIC_ATTENDANCE',
-      payload: { userName: auth.user, status }
+      payload: { eventId: associatedEvent.id, userName: auth.user, status }
     });
 
     api.post(`/event/${associatedEvent.id}/attendance`, { status })
@@ -427,7 +423,9 @@ export default function Forum_Post() {
                   canDelete={isCreatorOrAdmin}
                   onDelete={() => handleDeletePoll(poll.id)}
                   canCreateEvent={Boolean(isCreatorOrAdmin && isTeamMember)}
-                  postId={post.id}
+                  isPostCreator={Boolean(auth.user && post.creator === auth.user)}
+                  linkedEventIds={associatedEvents.map(event => event.id)}
+                  onEventCreated={() => fetchData(true)}
                 />
               </Grid>
             ))}
@@ -436,8 +434,12 @@ export default function Forum_Post() {
       )}
 
       {/* Associated Event Details & Attendance */}
-      {associatedEvent && (
-        <Card sx={{ mb: 4, border: '1px solid rgba(255, 255, 255, 0.08)', bgcolor: 'rgba(255, 255, 255, 0.02)', borderRadius: 2 }}>
+      {associatedEvents.map(associatedEvent => {
+        const eventVisible = !hiddenEvents.includes(associatedEvent.id);
+        const userStatus = associatedEvent.attendances?.find(a => a.userName === auth.user)?.status;
+        const canAttach = Boolean(auth.user && (associatedEvent.creatorName === auth.user || isModerator(auth.roles)));
+        return (
+        <Card key={associatedEvent.id} id={`event-${associatedEvent.id}`} sx={{ mb: 4, scrollMarginTop: 80, border: '1px solid rgba(255, 255, 255, 0.08)', bgcolor: 'rgba(255, 255, 255, 0.02)', borderRadius: 2 }}>
           <CardContent sx={{ py: eventVisible ? 3 : 1.5, px: 3 }}>
             <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: 'primary.main' }}>
@@ -447,7 +449,8 @@ export default function Forum_Post() {
                 </Typography>
               </Stack>
               <Tooltip title={eventVisible ? 'Event ausblenden' : 'Event einblenden'}>
-                <IconButton size="small" onClick={() => setEventVisible(v => !v)}>
+                <IconButton size="small" onClick={() => setHiddenEvents(events => eventVisible
+                  ? [...events, associatedEvent.id] : events.filter(eventId => eventId !== associatedEvent.id))}>
                   {eventVisible ? <VisibilityIcon fontSize="small" /> : <VisibilityIcon fontSize="small" sx={{ opacity: 0.3 }} />}
                 </IconButton>
               </Tooltip>
@@ -486,11 +489,14 @@ export default function Forum_Post() {
                 })()}</strong>
               </Typography>
 
+              {associatedEvent.reusesForumPost && associatedEvent.description && <ForumContent html={associatedEvent.description} />}
+              {isTeamMember && <PackingSummary event={associatedEvent} canAttach={canAttach} />}
+
               <Grid container spacing={2} sx={{ mt: 2.5 }}>
                 {/* YES / Zusagen */}
                 <Grid size={{ xs: 12, sm: 3 }}>
                   <Box
-                    onClick={isLoggedIn ? () => handleAttendance('YES') : undefined}
+                    onClick={isLoggedIn ? () => handleAttendance(associatedEvent, 'YES') : undefined}
                     sx={{
                       p: 2,
                       borderRadius: 2,
@@ -521,7 +527,7 @@ export default function Forum_Post() {
                 {/* NO / Absagen */}
                 <Grid size={{ xs: 12, sm: 3 }}>
                   <Box
-                    onClick={isLoggedIn ? () => handleAttendance('NO') : undefined}
+                    onClick={isLoggedIn ? () => handleAttendance(associatedEvent, 'NO') : undefined}
                     sx={{
                       p: 2,
                       borderRadius: 2,
@@ -552,7 +558,7 @@ export default function Forum_Post() {
                 {/* MAYBE / Vielleicht */}
                 <Grid size={{ xs: 12, sm: 3 }}>
                   <Box
-                    onClick={isLoggedIn ? () => handleAttendance('MAYBE') : undefined}
+                    onClick={isLoggedIn ? () => handleAttendance(associatedEvent, 'MAYBE') : undefined}
                     sx={{
                       p: 2,
                       borderRadius: 2,
@@ -597,7 +603,8 @@ export default function Forum_Post() {
             </Collapse>
           </CardContent>
         </Card>
-      )}
+        );
+      })}
 
       {/* Answers section */}
       <Typography

@@ -24,6 +24,7 @@ import Tooltip from '@mui/material/Tooltip';
 import ForumIcon from '@mui/icons-material/Forum';
 import CollectionsIcon from '@mui/icons-material/Collections';
 import EventIcon from '@mui/icons-material/Event';
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import GroupsIcon from '@mui/icons-material/Groups';
 import GavelIcon from '@mui/icons-material/Gavel';
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
@@ -37,6 +38,7 @@ import RoversLogo from '../../images/WRW_small.webp';
 import NavbarLogo from './Navbar-Logo';
 import NavbarLogin from './Navbar-LoginPromt';
 import useAuth from '../../context/useAuth';
+import { hasRequiredRole } from '../../helper/converter';
 
 const navItems = [
   { key: 1, name: 'Forum', path: '/Forum', icon: <ForumIcon /> },
@@ -60,9 +62,13 @@ const ResponsiveAppBar = () => {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const isAdminOrVorstand = auth.isAuthenticated && (auth.roles === 'Admin' || auth.roles === 'Vorstand');
+  const visibleItems = auth.isAuthenticated && hasRequiredRole(auth.roles, 'Frischling')
+    ? [...navItems, { key: 7, name: 'Inventar', path: '/inventar', icon: <Inventory2OutlinedIcon /> }]
+    : navItems;
 
   const isCurrentPath = (path: string) => {
     if (path === '/Forum') return location.pathname.startsWith('/Forum');
+    if (path === '/events') return location.pathname === path || location.pathname.startsWith('/events/');
     return location.pathname === path;
   };
 
@@ -89,7 +95,7 @@ const ResponsiveAppBar = () => {
       </Box>
 
       <List sx={{ pt: 1 }}>
-        {navItems.map((item) => {
+        {visibleItems.map((item) => {
           const active = isCurrentPath(item.path);
           return (
             <ListItem key={item.key} disablePadding sx={{ mb: 0.5, px: 1 }}>
@@ -241,7 +247,7 @@ const ResponsiveAppBar = () => {
 
             {/* Center: desktop nav links */}
             <Box sx={{ display: { xs: 'none', md: 'flex' }, justifyContent: 'center', flex: { md: 1 }, gap: 0.5 }}>
-              {navItems.map((item) => {
+              {visibleItems.map((item) => {
                 const active = isCurrentPath(item.path);
                 return (
                   <Button

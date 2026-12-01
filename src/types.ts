@@ -156,6 +156,9 @@ export interface Poll {
   options: PollOption[];
   allowMultiple?: boolean;
   anonymous?: boolean;
+  creatorId?: number | null;
+  closingDate?: string | null;
+  closed?: boolean;
   [key: string]: unknown;
 }
 
@@ -182,9 +185,17 @@ export interface WrEvent {
   creatorName?: string | null;
   forumPostUrl?: string | null;
   forumPostId?: number | null;
+  reusesForumPost?: boolean;
   attendances?: EventAttendance[];
   nonRespondents?: string[];
+  packingProgress?: PackingProgress | null;
   [key: string]: unknown;
+}
+
+export interface PackingProgress {
+  name: string;
+  sharedRequired: number;
+  sharedPacked: number;
 }
 
 export interface GalleryEntry {

@@ -33,6 +33,8 @@ import RequireAuth from './components/Router/RequireAuth';
 const Rules = lazy(() => import('./Pages/Rules/Rules'));
 const Gallery = lazy(() => import('./Pages/Gallery/Gallery'));
 const Events = lazy(() => import('./Pages/Events/Events'));
+const InventoryPage = lazy(() => import('./Pages/Packing/InventoryPage'));
+const EventPackingPage = lazy(() => import('./Pages/Packing/EventPackingPage'));
 const Team = lazy(() => import('./Pages/Team/Team'));
 
 //user Feedback
@@ -108,6 +110,8 @@ function App() {
                 {/*Admin Routes */}
                 <Route element={<RequireAuth allowedRoles={["Frischling", "Mitglied", "Vorstand", "Admin"]} />}>
                   <Route path='Regeln' element={<Rules />} />
+                  <Route path="inventar" element={<InventoryPage />} />
+                  <Route path="events/:eventId/packliste" element={<EventPackingPage />} />
                 </Route>
                 <Route element={<RequireAuth allowedRoles={["Vorstand", "Admin"]} />}>
                   <Route path='/Admin/UserManagement' element={<UserManagement />} />

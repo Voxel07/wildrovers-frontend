@@ -38,7 +38,8 @@ import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import PollOptionsEditor from './PollOptionsEditor';
 import EventFormDialog, { type EventFormValues } from '../Events/EventFormDialog';
-import { pollFromServer, toPollPayload, validatePoll } from '../../helper/pollForm';
+import ConfirmDialog from '../utils/ConfirmDialog';
+import { pollFromServer, pollToday, toPollPayload, validatePoll } from '../../helper/pollForm';
 import { formatDateOptionLabel } from '../../helper/pollDates';
 
 /** Event title limit of the backend (Event.title, @Size max 200). */
@@ -56,29 +57,25 @@ interface PollWidgetProps {
   onDelete: () => void;
   /** Creator of the post or moderator, and team member (events need Frischling or higher). */
   canCreateEvent?: boolean;
-  /** Post of the poll, linked in the description of events created from it. */
-  postId?: number | string;
+  isPostCreator: boolean;
+  onEventCreated: () => void;
+  linkedEventIds: number[];
 }
 
 /** Prefilled event form for a poll option: dates from the option, 10:00 to 18:00. */
-function eventValuesForOption(poll: Poll, option: PollOption, postId: number | string | undefined): Partial<EventFormValues> {
+function eventValuesForOption(poll: Poll, option: PollOption): Partial<EventFormValues> {
   const startDay = option.optionDate;
   const endDay = option.optionEndDate || option.optionDate;
-  // Plain text: the backend sanitiser would store quotes as HTML entities.
-  const lines = [`Termin aus der Umfrage: ${poll.question} (${option.optionText})`];
-  if (postId != null) {
-    lines.push(`Umfrage im Forum: ${window.location.origin}/Forum/Post/${postId}`);
-  }
   return {
     title: (poll.question || '').slice(0, EVENT_TITLE_MAX),
     eventDate: startDay ? `${startDay}T10:00` : '',
     eventEndDate: endDay ? `${endDay}T18:00` : '',
-    description: lines.join('\n'),
+    description: `Termin aus der Umfrage: ${poll.question} (${option.optionText})`,
   };
 }
 
 export default function PollWidget(props: PollWidgetProps) {
-  const { pollData, canDelete, onDelete, canCreateEvent, postId } = props;
+  const { pollData, canDelete, onDelete, canCreateEvent, isPostCreator, onEventCreated, linkedEventIds } = props;
   const { auth } = useAuth();
   const alertsManagerRef = use(AlertsContext);
 
@@ -89,6 +86,32 @@ export default function PollWidget(props: PollWidgetProps) {
   const [voting, setVoting] = useState(false);
   const [showVoters, setShowVoters] = useState(false);
   const [voterData, setVoterData] = useState<OptionVoters[]>([]);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [today, setToday] = useState(pollToday);
+  const closed = Boolean(poll.closed || (poll.closingDate && poll.closingDate < today));
+  const isPollCreator = auth.isAuthenticated && (poll.creatorId == null ? isPostCreator : poll.creatorId === auth.userId);
+
+  useEffect(() => setPoll(pollData), [pollData]);
+
+  useEffect(() => {
+    if (!poll.closingDate || closed) return;
+    const timer = window.setInterval(() => setToday(pollToday()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [poll.closingDate, closed]);
+
+  const handleClosePoll = async () => {
+    setConfirmClose(false);
+    setClosing(true);
+    try {
+      const { data } = await api.post<Poll>('/forum/poll/close', null, { params: { poll: poll.id } });
+      setPoll(data);
+    } catch (error) {
+      alertsManagerRef.current?.showAlert('error', extractErrorMessage(error));
+    } finally {
+      setClosing(false);
+    }
+  };
 
   // Edit poll state
   const [editOpen, setEditOpen] = useState(false);
@@ -196,6 +219,7 @@ export default function PollWidget(props: PollWidgetProps) {
         console.error("Voting failed", error);
         const status = getErrorStatus(error) || 500;
         const data = extractErrorMessage(error);
+        if (status === 409) setPoll(previous => ({ ...previous, closed: true }));
         alertsManagerRef.current?.showAlert('error', `${status}: ${data}`);
       })
       .finally(() => {
@@ -231,6 +255,7 @@ export default function PollWidget(props: PollWidgetProps) {
       ...p,
       options: p.options.map(o => (o.id === optionId ? { ...o, eventId: event?.id ?? o.eventId } : o)),
     }));
+    onEventCreated();
   };
 
   /** Date, event link and "create event" action shown next to an option. */
@@ -247,7 +272,8 @@ export default function PollWidget(props: PollWidgetProps) {
         {option.eventId ? (
           <Chip
             component={RouterLink}
-            to={eventYear ? `/events?year=${eventYear}` : '/events'}
+            to={linkedEventIds.includes(option.eventId) ? `#event-${option.eventId}` : eventYear ? `/events?year=${eventYear}` : '/events'}
+            onClick={() => document.getElementById(`event-${option.eventId}`)?.scrollIntoView()}
             clickable
             icon={<EventAvailableIcon />}
             label="Event"
@@ -289,7 +315,7 @@ export default function PollWidget(props: PollWidgetProps) {
             </Typography>
           </Stack>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            {canDelete && (
+            {(canDelete || (isPollCreator && !closed)) && (
               <IconButton aria-label="Umfrage-Aktionen"
                 size="small"
                 onClick={(e) => setMenuAnchor(e.currentTarget)}
@@ -300,7 +326,15 @@ export default function PollWidget(props: PollWidgetProps) {
           </Stack>
         </Stack>
 
-        {!hasVoted && auth.user ? (
+        {(closed || poll.closingDate) && (
+          <Chip
+            size="small"
+            variant="outlined"
+            label={closed ? 'Umfrage beendet' : `Abstimmung bis ${poll.closingDate?.split('-').reverse().join('.')}`}
+            sx={{ mb: 2 }}
+          />
+        )}
+        {!closed && !hasVoted && auth.user ? (
           <FormControl component="fieldset" sx={{ width: '100%' }}>
             {poll.allowMultiple ? (
               <Box sx={{ display: 'flex', flexDirection: 'column' }}>
@@ -397,7 +431,7 @@ export default function PollWidget(props: PollWidgetProps) {
               );
             })}
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
-              Stimmen insgesamt: {totalVotes} {!auth.user && ' (Bitte einloggen, um abzustimmen)'}
+              Stimmen insgesamt: {totalVotes} {!closed && !auth.user && ' (Bitte einloggen, um abzustimmen)'}
             </Typography>
 
             {poll.anonymous && (
@@ -411,7 +445,7 @@ export default function PollWidget(props: PollWidgetProps) {
         {/* Action buttons at bottom */}
         <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', mt: 2 }}>
           <Box>
-            {hasVoted && auth.user && (
+            {!closed && hasVoted && auth.user && (
               <Button
                 variant="outlined"
                 color="secondary"
@@ -444,13 +478,30 @@ export default function PollWidget(props: PollWidgetProps) {
       onClose={() => setMenuAnchor(null)}
       slotProps={{ paper: { sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.08)' } } }}
     >
-      <MenuItem onClick={() => { setMenuAnchor(null); handleOpenEdit(); }}>
-        <EditIcon fontSize="small" sx={{ mr: 1 }} /> Bearbeiten
-      </MenuItem>
-      <MenuItem onClick={() => { setMenuAnchor(null); onDelete(); }} sx={{ color: 'error.main' }}>
-        <DeleteIcon fontSize="small" sx={{ mr: 1 }} /> Löschen
-      </MenuItem>
+      {(isPollCreator || canDelete) && !closed && (
+        <MenuItem onClick={() => { setMenuAnchor(null); handleOpenEdit(); }}>
+          <EditIcon fontSize="small" sx={{ mr: 1 }} /> Bearbeiten
+        </MenuItem>
+      )}
+      {isPollCreator && !closed && (
+        <MenuItem disabled={closing} onClick={() => { setMenuAnchor(null); setConfirmClose(true); }}>
+          <CheckCircleIcon fontSize="small" sx={{ mr: 1 }} /> Umfrage beenden
+        </MenuItem>
+      )}
+      {canDelete && (
+        <MenuItem onClick={() => { setMenuAnchor(null); onDelete(); }} sx={{ color: 'error.main' }}>
+          <DeleteIcon fontSize="small" sx={{ mr: 1 }} /> Löschen
+        </MenuItem>
+      )}
     </Menu>
+    <ConfirmDialog
+      open={confirmClose}
+      title="Umfrage beenden?"
+      message="Danach können keine Stimmen mehr abgegeben oder geändert werden."
+      confirmLabel="Umfrage beenden"
+      onConfirm={handleClosePoll}
+      onCancel={() => setConfirmClose(false)}
+    />
 
     {/* Edit Poll Dialog */}
     <Dialog
@@ -471,7 +522,7 @@ export default function PollWidget(props: PollWidgetProps) {
         Umfrage bearbeiten
       </DialogTitle>
       <DialogContent dividers sx={{ borderBottom: '1px solid rgba(255,255,255,0.08)', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-        <PollOptionsEditor value={editForm} onChange={setEditForm} allowReplace={false} autoFocus />
+        <PollOptionsEditor value={editForm} onChange={setEditForm} allowReplace={false} canSetDeadline={isPollCreator} autoFocus />
       </DialogContent>
       <DialogActions sx={{ p: 2.5 }}>
         <Button onClick={handleCloseEdit} color="inherit">
@@ -495,7 +546,7 @@ export default function PollWidget(props: PollWidgetProps) {
         open={eventDialog.open}
         onClose={() => setEventDialog(d => ({ ...d, open: false }))}
         onSaved={handleEventCreated}
-        initialValues={eventValuesForOption(poll, eventDialog.option, postId)}
+        initialValues={eventValuesForOption(poll, eventDialog.option)}
         pollOptionId={eventDialog.option.id}
         title="Event aus Umfrage-Option erstellen"
       />
