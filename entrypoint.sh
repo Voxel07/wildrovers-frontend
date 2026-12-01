@@ -58,5 +58,13 @@ for file in /usr/share/nginx/html/assets/*.js; do
   fi
 done
 
+# JavaScript gets its runtime configuration above. Compress the final bytes once.
+for file in /usr/share/nginx/html/assets/*.js /usr/share/nginx/html/assets/*.css; do
+  if [ -f "$file" ]; then
+    gzip -6 -c < "$file" > "$file.gz"
+    touch -r "$file" "$file.gz"
+  fi
+done
+
 echo "Starting nginx..."
 exec "$@"

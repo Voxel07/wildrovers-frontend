@@ -111,7 +111,7 @@ export default function LandingPage() {
   const [events, setEvents] = useState<WrEvent[]>([]);
 
   useEffect(() => {
-    api.get<WrEvent[]>('/event/upcoming')
+    api.get<WrEvent[]>('/event/upcoming', { params: { summary: true } })
       .then(res => {
         setEvents(res.data);
       })

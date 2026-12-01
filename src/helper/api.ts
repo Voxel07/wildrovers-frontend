@@ -12,6 +12,7 @@ declare module 'axios' {
 /** Session JSON returned by /auth/login, /auth/oidc, /auth/refresh and /auth/session. */
 export interface SessionInfo {
   authenticated: boolean;
+  canRefresh?: boolean;
   userName?: string;
   userId?: number;
   role?: string;
@@ -44,8 +45,8 @@ interface AuthBroadcast {
 /**
  * The session lives in two HttpOnly cookies set by the backend (wr_at: access token,
  * wr_rt: refresh token, sent only to /auth). JavaScript never sees either token;
- * requests just carry the cookies (withCredentials) and the X-Requested-With header
- * the backend requires as CSRF protection.
+ * requests carry the cookies (withCredentials). Mutating requests also send the
+ * X-Requested-With header the backend requires as CSRF protection.
  */
 export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
@@ -58,7 +59,6 @@ export function apiUrl(path: string | null | undefined): string | undefined {
 const api = axios.create({
   baseURL: API_BASE,
   withCredentials: true,
-  headers: { 'X-Requested-With': 'XMLHttpRequest' },
 });
 
 // Refresh this long (at most half the token lifetime) before the access cookie expires.
@@ -136,6 +136,13 @@ function announce(session: SessionInfo, expired: boolean): void {
   }
 }
 
+/** A session check found neither account credentials nor a refresh cookie. */
+export function acceptNoSession(session: SessionInfo): void {
+  const expired = accessExpiresAt !== null;
+  rememberSession(session, { broadcast: expired, expired });
+  if (expired) announce(session, true);
+}
+
 if (channel) {
   channel.onmessage = ({ data }: MessageEvent<AuthBroadcast | undefined>) => {
     if (!data?.session) return;
@@ -201,6 +208,10 @@ export function refreshSession(): Promise<SessionInfo> {
 // Refresh shortly before the access cookie expires, so requests never go out
 // without it (public endpoints would otherwise silently answer as for a visitor).
 api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  const method = config.method?.toUpperCase() ?? 'GET';
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+    config.headers.set('X-Requested-With', 'XMLHttpRequest');
+  }
   // The session endpoints are what restores the session; everything else waits for it.
   if (!config._skipAuthRetry && !String(config.url || '').startsWith('/auth/')) {
     await sessionRestored;

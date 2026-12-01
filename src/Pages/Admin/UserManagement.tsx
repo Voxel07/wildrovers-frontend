@@ -1,4 +1,4 @@
-import { useState, useEffect, use } from 'react';
+import { useState, useEffect, useCallback, useRef, use } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api, { extractErrorMessage } from '../../helper/api';
 import useAuth from '../../context/useAuth';
@@ -36,10 +36,18 @@ import TableCell from '@mui/material/TableCell';
 import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
+import TablePagination from '@mui/material/TablePagination';
 import BlockIcon from '@mui/icons-material/Block';
 import HowToRegIcon from '@mui/icons-material/HowToReg';
 import ForumActivityOverview from '../../components/User/ForumActivityOverview';
-import type { User, WrEvent } from '../../types';
+import type { User } from '../../types';
+
+interface UserPage {
+  items: User[];
+  total: number;
+  page: number;
+  attendedEventTitles: Record<number, string[]>;
+}
 
 export default function UserManagement() {
   const { auth } = useAuth();
@@ -47,7 +55,14 @@ export default function UserManagement() {
   const alertsManagerRef = use(AlertsContext);
 
   const [users, setUsers] = useState<User[]>([]);
-  const [events, setEvents] = useState<WrEvent[]>([]);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
+  const [listRevision, setListRevision] = useState(0);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [attendedEventTitles, setAttendedEventTitles] = useState<Record<number, string[]>>({});
+  const [showForumActivity, setShowForumActivity] = useState(false);
+  const [activityRevision, setActivityRevision] = useState(0);
+  const userRequestId = useRef(0);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
@@ -68,40 +83,45 @@ export default function UserManagement() {
   const isAuthorized = auth.isAuthenticated && (auth.roles === 'Admin' || auth.roles === 'Vorstand');
   const isVorstand = auth?.roles === 'Vorstand';
 
-  const fetchUsers = () => {
+  const fetchUsers = useCallback(() => {
+    const requestId = ++userRequestId.current;
     setLoading(true);
-    Promise.all([
-      api.get<User[]>('/user'),
-      api.get<WrEvent[]>('/event', { params: { year: new Date().getFullYear() } })
-    ])
-      .then(([usersRes, eventsRes]) => {
-        setUsers(usersRes.data);
-        setEvents(eventsRes.data);
+    api.get<UserPage>('/user/page', { params: { page, size: pageSize, year: new Date().getFullYear() } })
+      .then(({ data }) => {
+        if (requestId !== userRequestId.current) return;
+        setUsers(data.items);
+        setAttendedEventTitles(data.attendedEventTitles);
+        setTotalUsers(data.total);
+        setPage(data.page);
       })
       .catch(err => {
-        console.error("Error fetching users and events", err);
+        if (requestId !== userRequestId.current) return;
+        console.error("Error fetching users", err);
         alertsManagerRef.current?.showAlert('error', 'Fehler beim Laden der Benutzerliste.');
       })
       .finally(() => {
-        setLoading(false);
+        if (requestId === userRequestId.current) setLoading(false);
       });
-  };
+  }, [alertsManagerRef, page, pageSize]);
 
   useEffect(() => {
     if (!auth.isAuthenticated) {
       navigate('/Login');
       return;
     }
-    if (auth.roles !== 'Admin' && auth.roles !== 'Vorstand') {
+    if (!isAuthorized) {
       navigate('/unauthorized');
       return;
     }
-    fetchUsers();
-    // Fetch initial signup status
     api.get<{ signupEnabled: boolean }>('/user/signup-status')
       .then(res => setSignupEnabled(res.data.signupEnabled))
       .catch(err => console.error('Failed to fetch signup status', err));
-  }, [auth, navigate]);
+  }, [auth.isAuthenticated, isAuthorized, navigate]);
+
+  useEffect(() => {
+    if (isAuthorized) fetchUsers();
+    return () => { userRequestId.current++; };
+  }, [fetchUsers, isAuthorized, listRevision]);
 
   const handleRoleChange = (userId: number, newRole: string) => {
     setUsers(prev => prev.map(u => u.id === userId ? { ...u, role: newRole } : u));
@@ -148,7 +168,7 @@ export default function UserManagement() {
         console.error("Error updating user", err);
         const msg = extractErrorMessage(err) || 'Fehler beim Speichern.';
         alertsManagerRef.current?.showAlert('error', `Speichern fehlgeschlagen: ${msg}`);
-        fetchUsers();
+        setListRevision(value => value + 1);
       })
       .finally(() => {
         setSavingId(null);
@@ -201,7 +221,8 @@ export default function UserManagement() {
         } else {
           alertsManagerRef.current?.showAlert('success', `Ausgewählte Daten von ${user.userName} erfolgreich gelöscht.`);
         }
-        fetchUsers();
+        setListRevision(value => value + 1);
+        setActivityRevision(value => value + 1);
       })
       .catch(err => {
         console.error('Error deleting user data', err);
@@ -233,26 +254,6 @@ export default function UserManagement() {
       .finally(() => setSignupToggleLoading(false));
   };
 
-  const getUserEventsCurrentYear = (userName: string) => {
-    const currentYear = new Date().getFullYear();
-    return events.filter(event => {
-      const isCurrentYear = event.eventDate && new Date(event.eventDate).getFullYear() === currentYear;
-      const hasAttended = event.attendances?.some(a => a.userName === userName && a.status === 'YES');
-      return isCurrentYear && hasAttended;
-    }).length;
-  };
-
-  const getUserEventsCurrentYearList = (userName: string) => {
-    const currentYear = new Date().getFullYear();
-    return events
-      .filter(event => {
-        const isCurrentYear = event.eventDate && new Date(event.eventDate).getFullYear() === currentYear;
-        const hasAttended = event.attendances?.some(a => a.userName === userName && a.status === 'YES');
-        return isCurrentYear && hasAttended;
-      })
-      .map(e => e.title);
-  };
-
   if (!isAuthorized) {
     return null;
   }
@@ -272,7 +273,7 @@ export default function UserManagement() {
         <Button
           startIcon={<RefreshIcon />}
           variant="outlined"
-          onClick={fetchUsers}
+          onClick={() => { setListRevision(value => value + 1); setActivityRevision(value => value + 1); }}
           disabled={loading}
         >
           Aktualisieren
@@ -326,7 +327,8 @@ export default function UserManagement() {
               <CircularProgress />
             </Box>
           ) : (
-            <TableContainer>
+            <>
+              <TableContainer>
               <Table sx={{ minWidth: 800 }}>
                 <TableHead sx={{ borderBottom: '2px solid rgba(255, 255, 255, 0.08)' }}>
                   <TableRow>
@@ -409,9 +411,9 @@ export default function UserManagement() {
                         />
                       </TableCell>
                       <TableCell align="center">
-                        <Tooltip title={getUserEventsCurrentYearList(user.userName).join(', ') || 'Keine Events in diesem Jahr'}>
+                        <Tooltip title={attendedEventTitles[user.id]?.join(', ') || 'Keine Events in diesem Jahr'}>
                           <Chip
-                            label={`${getUserEventsCurrentYear(user.userName)}`}
+                            label={attendedEventTitles[user.id]?.length ?? 0}
                             size="small"
                             variant="outlined"
                             color="secondary"
@@ -454,13 +456,31 @@ export default function UserManagement() {
                   )}
                 </TableBody>
               </Table>
-            </TableContainer>
+              </TableContainer>
+              <TablePagination
+                component="div"
+                count={totalUsers}
+                page={Math.min(page, Math.max(0, Math.ceil(totalUsers / pageSize) - 1))}
+                rowsPerPage={pageSize}
+                rowsPerPageOptions={[10, 25, 50, 100]}
+                labelRowsPerPage="Benutzer pro Seite"
+                labelDisplayedRows={({ from, to, count }) => `${from}–${to} von ${count}`}
+                onPageChange={(_, value) => setPage(value)}
+                onRowsPerPageChange={event => {
+                  setPageSize(Number(event.target.value));
+                  setPage(0);
+                }}
+              />
+            </>
           )}
         </CardContent>
       </Card>
 
       {/* Forum Activity Overview */}
-      <ForumActivityOverview users={users} />
+      <Button sx={{ mt: 3 }} onClick={() => setShowForumActivity(value => !value)} aria-expanded={showForumActivity}>
+        {showForumActivity ? 'Forum-Aktivität ausblenden' : 'Forum-Aktivität anzeigen'}
+      </Button>
+      {showForumActivity && <ForumActivityOverview key={activityRevision} />}
 
       {/* Delete Confirmation Dialog */}
       <Dialog

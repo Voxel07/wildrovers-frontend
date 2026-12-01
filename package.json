@@ -16,7 +16,6 @@
     "@hookform/resolvers": "^7.0.10",
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
-    "@mui/x-data-grid": "^9.18.0",
     "@openobserve/browser-logs": "^0.4.3",
     "@openobserve/browser-rum": "^0.4.3",
     "axios": "^1.21.1",

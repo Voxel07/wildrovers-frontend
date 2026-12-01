@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import Button from '@mui/material/Button';
 import Modal from '@mui/material/Modal';
 import LoginIcon from '@mui/icons-material/Login';
-import SignIn from '../../Pages/LogIn/LogIn';
+const SignIn = lazy(() => import('../../Pages/LogIn/LogIn'));
 
 const Navbar_LoginPromt = () => {
   const location = useLocation();
@@ -15,7 +15,7 @@ const Navbar_LoginPromt = () => {
   const isLoginPage = location.pathname.toLowerCase() === "/login";
 
   return (
-    <React.Fragment>
+    <>
       {!isLoginPage ? (
         <Button 
           onClick={handleOpen} 
@@ -36,15 +36,19 @@ const Navbar_LoginPromt = () => {
         </Button>
       ) : null}
 
-      <Modal
+      {open && <Modal
         open={open}
         onClose={handleClose}
         aria-labelledby="login-modal-title"
         aria-describedby="login-modal-description"
       >
-        <SignIn modal={true} callback={handleClose} />
-      </Modal>
-    </React.Fragment>
+        <div>
+          <Suspense fallback={null}>
+            <SignIn modal={true} callback={handleClose} />
+          </Suspense>
+        </div>
+      </Modal>}
+    </>
   );
 };
 

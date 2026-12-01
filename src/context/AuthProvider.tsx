@@ -1,7 +1,7 @@
 import { createContext, useState, useEffect, useCallback, useMemo, type ReactNode } from "react";
 import { isAxiosError } from "axios";
 import { setTelemetryUser } from "../helper/telemetry";
-import api, { apiUrl, isTransientAuthError, markSessionRestored, refreshSession, rememberSession, type SessionInfo } from "../helper/api";
+import api, { acceptNoSession, apiUrl, isTransientAuthError, markSessionRestored, refreshSession, rememberSession, type SessionInfo } from "../helper/api";
 import SessionExpiredDialog from "../components/utils/SessionExpiredDialog";
 
 /** Who is logged in, as components read it. */
@@ -88,6 +88,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
         if (data?.authenticated) {
             rememberSession(data);
+            applySession(data);
+            return;
+        }
+        if (data?.canRefresh === false) {
+            acceptNoSession(data);
             applySession(data);
             return;
         }

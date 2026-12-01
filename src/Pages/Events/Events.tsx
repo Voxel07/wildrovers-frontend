@@ -40,6 +40,12 @@ import WarningIcon from '@mui/icons-material/Warning';
 import LockIcon from '@mui/icons-material/Lock';
 import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
 
+const ATTENDANCE_OPTIONS = [
+  { status: 'YES', label: 'Zusagen', color: 'success' },
+  { status: 'NO', label: 'Absagen', color: 'error' },
+  { status: 'MAYBE', label: 'Vielleicht', color: 'warning' },
+] as const;
+
 interface EventModalState {
   open: boolean;
   eventId: number | null;
@@ -96,36 +102,55 @@ export default function Events() {
   });
   const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [menuEventId, setMenuEventId] = useState<number | null>(null);
-  const [participantDialogOpen, setParticipantDialogOpen] = useState(false);
   const [participantEventId, setParticipantEventId] = useState<number | null>(null);
+  const [participantDetails, setParticipantDetails] = useState<WrEvent | null>(null);
+  const [participantError, setParticipantError] = useState<string | null>(null);
   const [teamMembers, setTeamMembers] = useState<User[]>([]);
   const [eventYears, setEventYears] = useState<number[]>([]);
+  const [eventRevision, setEventRevision] = useState(0);
 
-  // Only the selected year is loaded; the year chips come from a separate, small list.
-  const fetchEvents = (year = selectedYear) => {
+  const fetchEventYears = () => {
     api.get<number[]>('/event/years')
-      .then(res => setEventYears(res.data || []))
-      .catch(err => {
-        console.error("Error fetching event years", err);
-      });
-    api.get<WrEvent[]>('/event', { params: { year } })
-      .then(res => {
-        setEvents(res.data);
-      })
-      .catch(err => {
-        console.error("Error fetching events", err);
-      });
+      .then(res => setEventYears(res.data))
+      .catch(err => console.error("Error fetching event years", err));
   };
 
   useEffect(() => {
-    if (eventYears.length > 0 && !eventYears.includes(selectedYear)) {
-      setSelectedYear(eventYears[eventYears.length - 1]);
-    }
+    if (eventYears.length > 0) setSelectedYear(year => eventYears.includes(year) ? year : eventYears[eventYears.length - 1]);
   }, [eventYears]);
 
   useEffect(() => {
-    if (ready) fetchEvents(selectedYear);
-  }, [selectedYear, ready, auth.userId, auth.roles]);
+    if (ready) fetchEventYears();
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.get<WrEvent[]>('/event', { params: { year: selectedYear, summary: true }, signal })
+      .then(({ data }) => { if (!signal.aborted) setEvents(data); })
+      .catch(err => { if (!signal.aborted) console.error("Error fetching events", err); });
+    return () => controller.abort();
+  }, [selectedYear, ready, auth.userId, auth.roles, eventRevision]);
+
+  useEffect(() => {
+    if (participantEventId === null || !isTeamMember) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    Promise.all([
+      api.get<WrEvent>(`/event/${participantEventId}`, { signal }),
+      canManageAttendance ? api.get<User[]>('/user/members', { signal }) : Promise.resolve({ data: [] }),
+    ]).then(([event, members]) => {
+      if (!signal.aborted) {
+        setParticipantDetails(event.data);
+        setTeamMembers(members.data);
+      }
+    }).catch(err => {
+      if (!signal.aborted) setParticipantError(extractErrorMessage(err) || 'Teilnahmen konnten nicht geladen werden.');
+    });
+    return () => controller.abort();
+  }, [participantEventId, isTeamMember, canManageAttendance]);
 
   const handleOpenAdd = () => {
     setModal(m => ({ open: true, eventId: null, initialValues: {}, key: m.key + 1 }));
@@ -162,7 +187,8 @@ export default function Events() {
       .then(() => {
         setDeleteDialogOpen(false);
         setEventToDelete(null);
-        fetchEvents();
+        fetchEventYears();
+        setEventRevision(value => value + 1);
       })
       .catch(err => {
         console.error("Error deleting event", err);
@@ -178,7 +204,7 @@ export default function Events() {
   const handleAttendance = (eventId: number, status: AttendanceStatus) => {
     api.post(`/event/${eventId}/attendance`, { status })
       .then(() => {
-        fetchEvents();
+        setEventRevision(value => value + 1);
       })
       .catch(err => {
         console.error("Error setting attendance", err);
@@ -186,23 +212,18 @@ export default function Events() {
   };
 
   const openParticipantDialog = (event: WrEvent) => {
+    setParticipantDetails(null);
+    setParticipantError(null);
+    setTeamMembers([]);
     setParticipantEventId(event.id);
-    setParticipantDialogOpen(true);
-    api.get<User[]>('/user/members')
-      .then(res => {
-        setTeamMembers(res.data);
-      })
-      .catch(err => {
-        console.error("Error fetching team members", err);
-        setTeamMembers([]);
-      });
   };
 
   const handleAttendanceForUser = (userId: number, status: AttendanceStatus) => {
-    if (!participantEventId) return;
-    api.post(`/event/${participantEventId}/attendance/${userId}`, { status })
-      .then(() => {
-        fetchEvents();
+    if (participantEventId === null) return;
+    api.post<WrEvent>(`/event/${participantEventId}/attendance/${userId}`, { status })
+      .then(({ data }) => {
+        setParticipantDetails(current => current?.id === data.id ? data : current);
+        setEventRevision(value => value + 1);
       })
       .catch(err => {
         console.error("Error setting attendance for user", err);
@@ -257,7 +278,7 @@ export default function Events() {
     }
   };
 
-  const participantEvent = events.find(e => e.id === participantEventId);
+  const participantEvent = participantDetails?.id === participantEventId ? participantDetails : null;
 
   return (
     <Box sx={{ bgcolor: 'background.default', minHeight: '100vh', py: { xs: 4, md: 8 } }}>
@@ -524,51 +545,28 @@ export default function Events() {
 
                             {/* Attendance chips – also act as buttons when logged in */}
                             <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
-                              <Tooltip title={isTeamMember ? (event.attendances?.filter(a => a.status === 'YES').map(a => a.userName).join(', ') || 'Niemand') : (isLoggedIn ? 'Zusagen' : 'Nur für Teammitglieder sichtbar')}>
+                              {ATTENDANCE_OPTIONS.map(({ status, label, color }) => (
                                 <Chip
-                                  label={`Zusagen: ${event.attendances?.filter(a => a.status === 'YES').length || 0}`}
-                                  color="success"
+                                  key={status}
+                                  label={`${label}: ${event.attendanceCounts?.[status] ?? 0}`}
+                                  color={color}
                                   size="small"
-                                  variant={event.attendances?.find(a => a.userName === currentUsername)?.status === 'YES' ? 'filled' : 'outlined'}
-                                  onClick={isLoggedIn ? () => handleAttendance(event.id, 'YES') : undefined}
-                                  sx={{ cursor: isLoggedIn ? 'pointer' : (isTeamMember ? 'help' : 'default') }}
+                                  variant={event.myAttendanceStatus === status ? 'filled' : 'outlined'}
+                                  onClick={isLoggedIn ? () => handleAttendance(event.id, status) : undefined}
                                 />
-                              </Tooltip>
-                              <Tooltip title={isTeamMember ? (event.attendances?.filter(a => a.status === 'NO').map(a => a.userName).join(', ') || 'Niemand') : (isLoggedIn ? 'Absagen' : 'Nur für Teammitglieder sichtbar')}>
-                                <Chip
-                                  label={`Absagen: ${event.attendances?.filter(a => a.status === 'NO').length || 0}`}
-                                  color="error"
-                                  size="small"
-                                  variant={event.attendances?.find(a => a.userName === currentUsername)?.status === 'NO' ? 'filled' : 'outlined'}
-                                  onClick={isLoggedIn ? () => handleAttendance(event.id, 'NO') : undefined}
-                                  sx={{ cursor: isLoggedIn ? 'pointer' : (isTeamMember ? 'help' : 'default') }}
-                                />
-                              </Tooltip>
-                              <Tooltip title={isTeamMember ? (event.attendances?.filter(a => a.status === 'MAYBE').map(a => a.userName).join(', ') || 'Niemand') : (isLoggedIn ? 'Vielleicht' : 'Nur für Teammitglieder sichtbar')}>
-                                <Chip
-                                  label={`Vielleicht: ${event.attendances?.filter(a => a.status === 'MAYBE').length || 0}`}
-                                  color="warning"
-                                  size="small"
-                                  variant={event.attendances?.find(a => a.userName === currentUsername)?.status === 'MAYBE' ? 'filled' : 'outlined'}
-                                  onClick={isLoggedIn ? () => handleAttendance(event.id, 'MAYBE') : undefined}
-                                  sx={{ cursor: isLoggedIn ? 'pointer' : (isTeamMember ? 'help' : 'default') }}
-                                />
-                              </Tooltip>
+                              ))}
 
-                              {canManageAttendance && (
-                                <Tooltip title="Teilnehmer verwalten">
-                                  <Button
-                                    size="small"
-                                    variant="outlined"
-                                    startIcon={<PersonAddAlt1Icon />}
-                                    onClick={() => openParticipantDialog(event)}
-                                    sx={{ ml: 'auto' }}
-                                  >
-                                    Teilnehmer
-                                  </Button>
-                                </Tooltip>
+                              {isTeamMember && (
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  startIcon={<PersonAddAlt1Icon />}
+                                  onClick={() => openParticipantDialog(event)}
+                                  sx={{ ml: 'auto' }}
+                                >
+                                  Teilnehmer
+                                </Button>
                               )}
-
                             </Box>
                           </CardContent>
                         </Card>
@@ -615,25 +613,38 @@ export default function Events() {
         key={modal.key}
         open={modal.open}
         onClose={handleCloseModal}
-        onSaved={() => fetchEvents()}
+        onSaved={() => { fetchEventYears(); setEventRevision(value => value + 1); }}
         eventId={modal.eventId ?? undefined}
         initialValues={modal.initialValues}
       />
 
       {/* Dialog for managing participants (Admins / Vorstand) */}
-      <Dialog open={participantDialogOpen} onClose={() => setParticipantDialogOpen(false)} fullWidth maxWidth="sm">
+      <Dialog open={isTeamMember && participantEventId !== null} onClose={() => setParticipantEventId(null)} fullWidth maxWidth="sm">
         <DialogTitle sx={{ fontWeight: 'bold', borderBottom: '1px solid rgba(255,255,255,0.08)', color: 'primary.main' }}>
-          Teilnehmer verwalten
+          {canManageAttendance ? 'Teilnehmer verwalten' : 'Teilnehmer'}
         </DialogTitle>
         <DialogContent sx={{ p: 3 }}>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {participantEvent ? <>Event: <strong>{participantEvent.title}</strong></> : 'Event'} — Trage den Status für jedes Teammitglied ein.
+            {participantEvent?.title}
           </Typography>
-          {teamMembers.length === 0 ? (
-            <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
-              Keine Teammitglieder gefunden.
-            </Typography>
+          {participantError ? (
+            <Typography color="error">{participantError}</Typography>
+          ) : !participantEvent ? (
+            <Typography color="text.secondary">Teilnahmen werden geladen …</Typography>
           ) : (
+            <Stack spacing={1}>
+              {ATTENDANCE_OPTIONS.map(({ status, label }) => (
+                <Typography key={status} variant="body2">
+                  <strong>{label}:</strong>{' '}
+                  {participantEvent.attendances?.filter(entry => entry.status === status).map(entry => entry.userName).join(', ') || 'Niemand'}
+                </Typography>
+              ))}
+              <Typography variant="body2">
+                <strong>Keine Antwort:</strong> {participantEvent.nonRespondents?.join(', ') || 'Niemand'}
+              </Typography>
+            </Stack>
+          )}
+          {canManageAttendance && participantEvent && teamMembers.length > 0 && (
             <Stack spacing={1}>
               {teamMembers.map(member => {
                 const current = participantEvent?.attendances?.find(a => a.userName === member.userName);
@@ -688,7 +699,7 @@ export default function Events() {
           )}
         </DialogContent>
         <DialogActions sx={{ p: 3, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-          <Button onClick={() => setParticipantDialogOpen(false)} color="inherit">
+          <Button onClick={() => setParticipantEventId(null)} color="inherit">
             Schließen
           </Button>
         </DialogActions>

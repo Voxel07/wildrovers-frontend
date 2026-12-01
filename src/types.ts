@@ -187,6 +187,8 @@ export interface WrEvent {
   forumPostId?: number | null;
   reusesForumPost?: boolean;
   attendances?: EventAttendance[];
+  attendanceCounts?: Partial<Record<AttendanceStatus, number>>;
+  myAttendanceStatus?: AttendanceStatus | null;
   nonRespondents?: string[];
   packingProgress?: PackingProgress | null;
   [key: string]: unknown;

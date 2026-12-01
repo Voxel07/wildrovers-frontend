@@ -1,14 +1,33 @@
 
+import { useEffect, useState } from 'react';
+import api from '../../helper/api';
 import {
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  Typography, Card, CardContent, Box,
+  Typography, Card, CardContent, Box, TablePagination,
 } from '@mui/material';
 import ForumIcon from '@mui/icons-material/Forum';
 import { convertTimestamp } from '../../helper/converter';
 import type { User } from '../../types';
 
-export default function ForumActivityOverview({ users }: { users?: User[] | null }) {
-  if (!users || users.length === 0) return null;
+type ForumActivity = Pick<User, 'id' | 'userName' | 'forumPostCount' | 'forumAnswerCount' | 'forumTopicCount' | 'forumCategoryCount' | 'lastForumActivity'>;
+const PAGE_SIZE = 25;
+
+export default function ForumActivityOverview() {
+  const [users, setUsers] = useState<ForumActivity[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.get<ForumActivity[]>('/user/forum-activity', { signal })
+      .then(({ data }) => { if (!signal.aborted) setUsers(data); })
+      .catch(() => { if (!signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, []);
+
+  if (failed) return <Typography color="error">Forum-Aktivität konnte nicht geladen werden.</Typography>;
+  if (!users) return <Typography color="text.secondary">Forum-Aktivität wird geladen …</Typography>;
 
   const sorted = [...users].filter(u =>
     (u.forumPostCount || 0) + (u.forumAnswerCount || 0) + (u.forumTopicCount || 0) + (u.forumCategoryCount || 0) > 0
@@ -25,7 +44,7 @@ export default function ForumActivityOverview({ users }: { users?: User[] | null
   }
 
   sorted.sort((a, b) => {
-    const total = (u: User) => (u.forumPostCount || 0) + (u.forumAnswerCount || 0) + (u.forumTopicCount || 0) + (u.forumCategoryCount || 0);
+    const total = (u: ForumActivity) => (u.forumPostCount || 0) + (u.forumAnswerCount || 0) + (u.forumTopicCount || 0) + (u.forumCategoryCount || 0);
     return total(b) - total(a);
   });
 
@@ -50,7 +69,7 @@ export default function ForumActivityOverview({ users }: { users?: User[] | null
               </TableRow>
             </TableHead>
             <TableBody>
-              {sorted.map(user => {
+              {sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(user => {
                 const total = (user.forumPostCount || 0) + (user.forumAnswerCount || 0) + (user.forumTopicCount || 0) + (user.forumCategoryCount || 0);
                 return (
                   <TableRow key={user.id} hover sx={{ '&:hover': { bgcolor: 'rgba(255,255,255,0.01)' } }}>
@@ -71,6 +90,15 @@ export default function ForumActivityOverview({ users }: { users?: User[] | null
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePagination
+          component="div"
+          count={sorted.length}
+          page={page}
+          rowsPerPage={PAGE_SIZE}
+          rowsPerPageOptions={[]}
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} von ${count}`}
+          onPageChange={(_, value) => setPage(value)}
+        />
       </CardContent>
     </Card>
   );

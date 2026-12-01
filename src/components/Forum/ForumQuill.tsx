@@ -35,6 +35,38 @@ interface ResizeTarget {
 
 const noModules = { toolbar: false };
 
+// Match the server's maximum edge. Preserve other formats and use the original if
+// decoding or encoding is unavailable, or produces a larger file.
+const FORUM_PHOTO_MAX_EDGE = 2560;
+
+async function resizeForumPhoto(file: File): Promise<Blob> {
+  if (file.type !== 'image/jpeg' || typeof createImageBitmap !== 'function') return file;
+
+  try {
+    const image = await createImageBitmap(file);
+    try {
+      const edge = Math.max(image.width, image.height);
+      if (edge <= FORUM_PHOTO_MAX_EDGE) return file;
+
+      const canvas = document.createElement('canvas');
+      const scale = FORUM_PHOTO_MAX_EDGE / edge;
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) return file;
+
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const photo = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.84));
+      return photo && photo.size < file.size ? photo : file;
+    } finally {
+      image.close();
+    }
+  } catch {
+    return file;
+  }
+}
+
 const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onChange, placeholder, style, readOnly, height }, ref) => {
   const alertsManagerRef = use(AlertsContext);
   const quillRef = useRef<ReactQuill>(null);
@@ -137,9 +169,9 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
         document.body.removeChild(input);
         return;
       }
-      const formData = new FormData();
-      formData.append('file', file);
       try {
+        const formData = new FormData();
+        formData.append('file', await resizeForumPhoto(file), file.name);
         const res = await api.post<{ url?: string; fullUrl?: string }>('/forum/img/upload', formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
