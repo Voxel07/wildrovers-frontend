@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import {
   Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Stack, TextField, Typography,
+  useMediaQuery, useTheme,
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
-import TuneIcon from '@mui/icons-material/Tune';
+import LinkIcon from '@mui/icons-material/Link';
 import { packingMatches, packingPrice, packingTotal } from '../../helper/packing';
-import type { InventoryFields, InventoryItem, PackingTemplate, PackingTemplateItem } from '../../helper/packing';
+import type { InventoryFields, InventoryItem, MaterialSetGroup, PackingTemplate, PackingTemplateItem } from '../../helper/packing';
 
 const quantityInput = { min: 1, max: 9999, step: 1 };
 const priceInput = { min: 0, max: 9999999999.999999, step: 0.000001 };
@@ -73,11 +74,20 @@ export function InventoryForm({ item, busy, onClose, onSave }: FormActions & {
   );
 }
 
-function newTemplateRow(key: number) {
-  const row: PackingTemplateItem & { key: number } = {
-    key, id: null, name: '', quantity: 1, shared: true, inventoryId: null, category: null, unitPrice: null,
+type TemplateRow = PackingTemplateItem & { key: number };
+
+const rowGrid = {
+  display: 'grid', gap: 1, alignItems: 'center',
+  gridTemplateColumns: {
+    xs: '82px minmax(0, 1fr) 60px',
+    md: 'minmax(0, 2fr) minmax(0, 1.25fr) 88px 160px 60px',
+  },
+};
+
+function newTemplateRow(key: number): TemplateRow {
+  return {
+    key, id: null, name: '', quantity: 1, shared: true, inventoryId: null, category: null,
   };
-  return row;
 }
 
 export function TemplateForm({
@@ -101,12 +111,31 @@ export function TemplateForm({
   const [query, setQuery] = useState('');
   const [details, setDetails] = useState<number | null>(null);
   const [selectedSet, setSelectedSet] = useState<PackingTemplate | null>(null);
+  const compact = useMediaQuery(useTheme().breakpoints.down('md'));
   const stock = new Map(inventory.map(item => [item.id, item]));
-  const visible = rows.filter(item => {
+  const sections: { materialSet?: MaterialSetGroup; items: TemplateRow[] }[] = [];
+  const groups = new Map<number, TemplateRow[]>();
+  for (const item of rows) {
     const linked = item.inventoryId == null ? undefined : stock.get(item.inventoryId);
-    return packingMatches(query, item.name, item.category ?? linked?.category, linked?.name);
-  });
-  const replaceBlank = rows.length === 1 && !rows[0].name && !rows[0].category && rows[0].unitPrice == null
+    const materialSet = item.materialSet;
+    if (!packingMatches(query, item.name, item.category ?? linked?.category, linked?.name, materialSet?.name)) continue;
+    const last = sections[sections.length - 1];
+    if (materialSet) {
+      const group = groups.get(materialSet.id);
+      if (group) {
+        group.push(item);
+      } else {
+        const items = [item];
+        groups.set(materialSet.id, items);
+        sections.push({ materialSet, items });
+      }
+    } else if (last && !last.materialSet) {
+      last.items.push(item);
+    } else {
+      sections.push({ items: [item] });
+    }
+  }
+  const replaceBlank = rows.length === 1 && !rows[0].materialSet && !rows[0].name && !rows[0].category
     && rows[0].inventoryId == null && rows[0].quantity === 1 && rows[0].shared;
   const canInsert = selectedSet && (replaceBlank ? 0 : rows.length) + selectedSet.items.length <= 100;
 
@@ -115,28 +144,90 @@ export function TemplateForm({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onSave({ name, category, items: rows.map(({ id, name, quantity, shared, inventoryId, category, unitPrice }) => ({
-      id: id ?? null, name, quantity, shared, inventoryId, category, unitPrice,
+    onSave({ name, category, items: rows.map(({ id, name, quantity, shared, inventoryId, category, materialSet }) => ({
+      id, name, quantity, shared, inventoryId, category, materialSet,
     })) });
   };
 
   const insertSet = () => {
     if (!selectedSet || !canInsert) return;
-    const entries = selectedSet.items.map((item, index) => ({ ...item, id: null, key: nextKey + index }));
+    const usedIds = new Set(rows.map(item => item.materialSet?.id));
+    let groupId = 1;
+    while (usedIds.has(groupId)) groupId++;
+    const materialSet = { id: groupId, name: selectedSet.name };
+    const entries = selectedSet.items.map((item, index) => ({ ...item, id: null, key: nextKey + index, materialSet }));
     setRows(previous => [...(replaceBlank ? [] : previous), ...entries]);
     setNextKey(nextKey + entries.length);
     setQuery('');
     setSelectedSet(null);
   };
 
+  const renderItem = (item: TemplateRow) => {
+    const linked = item.inventoryId == null ? null : stock.get(item.inventoryId);
+    return (
+      <Box key={item.key} sx={{ py: compact ? 1.25 : 0.75 }}>
+        <Box sx={rowGrid}>
+          <TextField required label={compact ? 'Gegenstand' : undefined} value={item.name} size="small"
+            onChange={e => update(item.key, { name: e.target.value })}
+            sx={{ gridColumn: { xs: '1 / 3', md: 'auto' } }}
+            slotProps={{ htmlInput: { maxLength: 150, 'aria-label': 'Gegenstand' } }} />
+          <TextField label={compact ? 'Kategorie' : undefined} value={item.category ?? ''} placeholder={linked?.category ?? undefined} size="small"
+            onChange={e => update(item.key, { category: e.target.value })}
+            sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}
+            slotProps={{ htmlInput: { maxLength: 100, 'aria-label': 'Kategorie' } }} />
+          <TextField required type="number" label={compact ? 'Menge' : undefined} value={item.quantity} size="small"
+            onChange={e => update(item.key, { quantity: Number(e.target.value) })}
+            slotProps={{ htmlInput: { ...quantityInput, 'aria-label': 'Menge' } }} />
+          <TextField select label={compact ? 'Benötigt' : undefined} value={item.shared ? 'shared' : 'personal'} size="small"
+            onChange={e => update(item.key, e.target.value === 'shared'
+              ? { shared: true } : { shared: false, inventoryId: null })}
+            sx={{ gridColumn: { xs: '2 / -1', md: 'auto' } }}
+            slotProps={{ select: { SelectDisplayProps: { 'aria-label': 'Benötigt' } } }}
+          >
+            <MenuItem value="shared">Für das Team</MenuItem>
+            <MenuItem value="personal">Pro Person</MenuItem>
+          </TextField>
+          <Stack direction="row" sx={{ gridArea: { xs: '1 / 3', md: 'auto' }, justifyContent: 'flex-end' }}>
+            {item.shared && (
+              <IconButton size="small" aria-label={`Teaminventar für ${item.name || 'Gegenstand'} verknüpfen`}
+                aria-expanded={details === item.key} onClick={() => setDetails(details === item.key ? null : item.key)}>
+                <LinkIcon fontSize="small" />
+              </IconButton>
+            )}
+            <IconButton size="small" aria-label={`${item.name || 'Gegenstand'} entfernen`}
+              onClick={() => setRows(items => items.filter(row => row.key !== item.key))}
+              disabled={rows.length === 1}>
+              <DeleteIcon fontSize="small" />
+            </IconButton>
+          </Stack>
+        </Box>
+        {item.shared && details === item.key && (
+          <Autocomplete fullWidth size="small" options={inventory} value={linked ?? null} sx={{ mt: 1 }}
+            onChange={(_event, chosen) => update(item.key, {
+              inventoryId: chosen?.id ?? null,
+              name: chosen && (!item.name || item.name === linked?.name) ? chosen.name : item.name,
+            })}
+            getOptionLabel={entry => `${entry.name} · ${entry.storageLocation}`}
+            renderInput={params => <TextField {...params} label="Mit Inventar verknüpfen" />} />
+        )}
+      </Box>
+    );
+  };
+
   return (
-    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="lg">
-      <Box component="form" onSubmit={submit}>
+    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="lg" slotProps={{
+      paper: { sx: {
+        m: { xs: 2, sm: 4 },
+        width: { xs: 'calc(100% - 32px)', sm: 'calc(100% - 64px)' },
+        maxHeight: { xs: 'calc(100% - 32px)', sm: 'calc(100% - 64px)' },
+      } },
+    }}>
+      <Box component="form" onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
         <DialogTitle>{title ?? (assembly
           ? (template ? 'Materialset bearbeiten' : 'Materialset erstellen')
           : (template ? 'Packlistenvorlage bearbeiten' : 'Packlistenvorlage erstellen'))}</DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={1.5}>
+        <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 0 }}>
+          <Stack spacing={1.5} sx={{ py: 2 }}>
             {notice && <Alert severity="info">{notice}</Alert>}
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
               <TextField autoFocus required fullWidth size="small" label={nameLabel ?? (assembly ? 'Setname' : 'Eventname')}
@@ -149,7 +240,7 @@ export function TemplateForm({
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
               <TextField size="small" fullWidth label="Gegenstände suchen" value={query} onChange={e => setQuery(e.target.value)} />
               {assemblies && assemblies.length > 0 && (
-                <Stack direction="row" spacing={1} sx={{ flex: '1 0 52%' }}>
+                <Stack direction="row" spacing={1} sx={{ flex: '1 0 52%', minWidth: 0 }}>
                   <Autocomplete fullWidth size="small" options={assemblies} value={selectedSet}
                     onChange={(_event, value) => setSelectedSet(value)}
                     getOptionLabel={set => set.category ? `${set.name} · ${set.category}` : set.name}
@@ -161,68 +252,58 @@ export function TemplateForm({
                 </Stack>
               )}
             </Stack>
-            {visible.length === 0 && <Typography variant="body2" color="text.secondary">Keine passenden Gegenstände.</Typography>}
-            <Stack divider={<Box sx={{ borderBottom: 1, borderColor: 'divider' }} />}>
-            {visible.map(item => {
-              const linked = item.inventoryId == null ? null : stock.get(item.inventoryId);
-              return (
-              <Box key={item.key} sx={{ py: 0.75 }}>
-                <Box sx={{ display: 'grid', gap: 1, alignItems: 'center', gridTemplateColumns: {
-                  xs: '78px minmax(0, 1fr) auto', md: 'minmax(0, 2fr) minmax(0, 1.25fr) 86px 134px auto',
-                } }}>
-                  <TextField required label="Gegenstand" value={item.name} size="small"
-                    onChange={e => update(item.key, { name: e.target.value })}
-                    sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}
-                    slotProps={{ htmlInput: { maxLength: 150 } }} />
-                  <TextField label="Kategorie" value={item.category ?? ''} placeholder={linked?.category ?? undefined} size="small"
-                    onChange={e => update(item.key, { category: e.target.value })}
-                    sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}
-                    slotProps={{ htmlInput: { maxLength: 100 } }} />
-                  <TextField required type="number" label="Menge" value={item.quantity} size="small"
-                    onChange={e => update(item.key, { quantity: Number(e.target.value) })}
-                    slotProps={{ htmlInput: quantityInput }} />
-                  <TextField select label="Benötigt" value={item.shared ? 'shared' : 'personal'} size="small"
-                    onChange={e => update(item.key, e.target.value === 'shared'
-                      ? { shared: true } : { shared: false, inventoryId: null })}
-                  >
-                    <MenuItem value="shared">Für das Team</MenuItem>
-                    <MenuItem value="personal">Pro Person</MenuItem>
-                  </TextField>
-                  <Stack direction="row">
-                    <IconButton size="small" aria-label={`Inventar und Preis für ${item.name || 'Gegenstand'}`}
-                      aria-expanded={details === item.key} onClick={() => setDetails(details === item.key ? null : item.key)}>
-                      <TuneIcon fontSize="small" />
-                    </IconButton>
-                    <IconButton size="small" aria-label={`${item.name || 'Gegenstand'} entfernen`}
-                    onClick={() => setRows(items => items.filter(row => row.key !== item.key))}
-                    disabled={rows.length === 1}>
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
-                  </Stack>
+            {sections.length === 0 && (
+              <Typography variant="body2" color="text.secondary">
+                {query.trim() ? 'Keine passenden Gegenstände.' : 'Keine Gegenstände in dieser Liste.'}
+              </Typography>
+            )}
+            {sections.length > 0 && (
+              <Box>
+                <Box sx={{
+                  ...rowGrid, display: { xs: 'block', md: 'grid' }, position: 'sticky', top: 0, zIndex: 2,
+                  bgcolor: 'background.paper', color: 'text.secondary', py: 1, borderBottom: 1, borderColor: 'divider',
+                }}>
+                  {(compact ? ['Gegenstände'] : ['Gegenstand', 'Kategorie', 'Menge', 'Benötigt']).map(label => (
+                    <Typography key={label} variant="body2" sx={{ fontWeight: 600, px: 1 }}>{label}</Typography>
+                  ))}
                 </Box>
-                {details === item.key && (
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1, alignItems: { sm: 'center' } }}>
-                    {item.shared && (
-                      <Autocomplete fullWidth size="small" options={inventory} value={linked ?? null}
-                        onChange={(_event, chosen) => update(item.key, {
-                          inventoryId: chosen?.id ?? null,
-                          name: chosen && (!item.name || item.name === linked?.name) ? chosen.name : item.name,
-                        })}
-                        getOptionLabel={entry => `${entry.name} · ${entry.storageLocation}`}
-                        renderInput={params => <TextField {...params} label="Mit Inventar verknüpfen" />} />
-                    )}
-                    <TextField type="number" size="small" label="Stückpreis (€)" value={item.unitPrice ?? ''}
-                      placeholder={linked?.unitPrice?.toString()} slotProps={{ htmlInput: priceInput }} sx={{ minWidth: 132 }}
-                      onChange={event => update(item.key, { unitPrice: event.target.value === '' ? null : Number(event.target.value) })} />
-                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-                      Gesamt · {packingPrice(packingTotal(item.quantity, item.unitPrice ?? linked?.unitPrice ?? null))}
-                    </Typography>
-                  </Stack>
-                )}
+                {sections.map(({ materialSet, items }) => {
+                  if (!materialSet) return <Box key={items[0].key}>{items.map(renderItem)}</Box>;
+                  return (
+                    <Box key={`set-${materialSet.id}`} sx={{ my: 0.75 }}>
+                      <Stack direction="row" spacing={1} sx={{
+                        alignItems: 'center', justifyContent: 'space-between',
+                        px: 1.5, py: 0.5,
+                      }}>
+                        <Typography component="h3" variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+                          Materialset · {materialSet.name}
+                        </Typography>
+                        <Button size="small" startIcon={<DeleteIcon />} sx={{ flexShrink: 0 }}
+                          aria-label={`Set ${materialSet.name} entfernen`} disabled={busy}
+                          onClick={() => setRows(previous => previous.filter(row => row.materialSet?.id !== materialSet.id))}>
+                          Set entfernen
+                        </Button>
+                      </Stack>
+                      <Box sx={({ shape }) => {
+                        const radius = typeof shape.borderRadius === 'number' ? `${shape.borderRadius}px` : shape.borderRadius;
+                        return {
+                          position: 'relative', px: 1,
+                          // Each curve ends in a short edge at the full border width.
+                          '&::before, &::after': {
+                            content: '""', position: 'absolute', insetBlock: 0, pointerEvents: 'none',
+                            width: `calc(${radius} + 2px)`, border: 1, borderColor: 'primary.light',
+                          },
+                          '&::before': { left: 0, borderRight: 0, borderRadius: `${radius} 0 0 ${radius}` },
+                          '&::after': { right: 0, borderLeft: 0, borderRadius: `0 ${radius} ${radius} 0` },
+                        };
+                      }}>
+                        {items.map(renderItem)}
+                      </Box>
+                    </Box>
+                  );
+                })}
               </Box>
-              );
-            })}
-            </Stack>
+            )}
             <Button startIcon={<AddIcon />} disabled={rows.length >= 100} sx={{ alignSelf: 'flex-start' }}
               onClick={() => { setRows(items => [...items, newTemplateRow(nextKey)]); setNextKey(nextKey + 1); setQuery(''); }}>
               Gegenstand hinzufügen
@@ -231,7 +312,7 @@ export function TemplateForm({
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose} disabled={busy}>Abbrechen</Button>
-          <Button type="submit" variant="contained" disabled={busy || rows.some(item => !item.name.trim())}>Speichern</Button>
+          <Button type="submit" variant="contained" disabled={busy || !rows.length || rows.some(item => !item.name.trim())}>Speichern</Button>
         </DialogActions>
       </Box>
     </Dialog>

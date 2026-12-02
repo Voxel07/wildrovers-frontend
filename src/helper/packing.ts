@@ -14,6 +14,11 @@ export interface InventoryItem extends InventoryFields {
   totalPrice: number | null;
 }
 
+export interface MaterialSetGroup {
+  id: number;
+  name: string;
+}
+
 export interface PackingTemplateItem {
   /** Existing entry kept so its pledges and ticks survive an edit. */
   id?: number | null;
@@ -22,7 +27,7 @@ export interface PackingTemplateItem {
   shared: boolean;
   inventoryId: number | null;
   category: string | null;
-  unitPrice: number | null;
+  materialSet?: MaterialSetGroup | null;
 }
 
 export interface PackingTemplate {
@@ -52,9 +57,8 @@ export interface EventPackingItem {
   storageLocation: string | null;
   inventoryQuantity: number | null;
   category: string | null;
-  unitPrice: number | null;
   inventoryCategory: string | null;
-  inventoryUnitPrice: number | null;
+  materialSet?: MaterialSetGroup | null;
   checked: boolean;
   contributions: PackingContribution[];
 }

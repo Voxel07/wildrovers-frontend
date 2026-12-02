@@ -8,7 +8,7 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import api, { extractErrorMessage } from '../../helper/api';
-import { packingMatches, packingPrice, packingTotal } from '../../helper/packing';
+import { packingMatches, packingPrice } from '../../helper/packing';
 import type { InventoryFields, InventoryItem, PackingTemplate } from '../../helper/packing';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import ConfirmDialog from '../../components/utils/ConfirmDialog';
@@ -106,14 +106,8 @@ export default function InventoryPage() {
   const listDetail = detail && 'items' in detail ? detail : null;
   const detailItems = listDetail?.items.map(item => {
     const linked = item.inventoryId == null ? null : stock.get(item.inventoryId);
-    const unitPrice = item.unitPrice ?? linked?.unitPrice ?? null;
-    return {
-      ...item, category: item.category ?? linked?.category, location: linked?.storageLocation,
-      unitPrice, total: packingTotal(item.quantity, unitPrice),
-    };
+    return { ...item, category: item.category ?? linked?.category, location: linked?.storageLocation };
   }) ?? [];
-  const pricedItems = detailItems.filter(item => item.total != null);
-  const knownValue = pricedItems.reduce((sum, item) => sum + (item.total ?? 0), 0);
   const detailFiltered = detailItems.filter(item => packingMatches(detailQuery, item.name, item.category, item.location));
 
   return (
@@ -223,7 +217,7 @@ export default function InventoryPage() {
                     <TableHead sx={{ bgcolor: 'action.hover' }}>
                       <TableRow>
                         <TableCell>Gegenstand</TableCell><TableCell>Kategorie</TableCell><TableCell align="right">Menge</TableCell>
-                        <TableCell>Benötigt</TableCell><TableCell align="right">Stückpreis</TableCell><TableCell align="right">Gesamt</TableCell>
+                        <TableCell>Benötigt</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -231,19 +225,14 @@ export default function InventoryPage() {
                         <TableRow key={item.id}>
                           <TableCell component="th" scope="row">{item.name}</TableCell><TableCell>{item.category || '—'}</TableCell>
                           <TableCell align="right">{item.quantity}</TableCell><TableCell>{item.shared ? 'Team' : 'Pro Person'}</TableCell>
-                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{packingPrice(item.unitPrice, true)}</TableCell>
-                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{packingPrice(item.total)}</TableCell>
                         </TableRow>
                       ))}
                       {detailFiltered.length === 0 && (
-                        <TableRow><TableCell colSpan={6}>Keine passenden Gegenstände.</TableCell></TableRow>
+                        <TableRow><TableCell colSpan={4}>Keine passenden Gegenstände.</TableCell></TableRow>
                       )}
                     </TableBody>
                   </Table>
                 </TableContainer>
-                <Typography variant="body2" color="text.secondary">
-                  {pricedItems.length === detailItems.length ? 'Gesamtwert' : 'Summe bekannter Preise'} · {packingPrice(pricedItems.length ? knownValue : null)}
-                </Typography>
               </Stack>
             )}
           </DialogContent>

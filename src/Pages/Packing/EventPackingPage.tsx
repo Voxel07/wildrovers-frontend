@@ -18,7 +18,7 @@ import type {
   EventPackingItem, EventPackingList, InventoryItem, PackingCheck, PackingOffer, PackingOfferInput, PackingTemplate,
 } from '../../helper/packing';
 import { TemplateForm } from './PackingForms';
-import { packingMatches, packingPrice, packingTotal } from '../../helper/packing';
+import { packingMatches } from '../../helper/packing';
 
 interface ContributionEditor {
   itemId: number;
@@ -276,16 +276,17 @@ function EventPacking({ eventId }: { eventId: string }) {
               const pledged = item.contributions.reduce((sum, entry) => sum + entry.quantity, 0);
               const myOwn = item.contributions.some(entry => entry.mine && !entry.fromInventory);
               const myInventory = item.contributions.some(entry => entry.mine && entry.fromInventory);
-              const price = item.unitPrice ?? item.inventoryUnitPrice;
-              const open = expandedItem === item.id;
+              const open = item.shared && expandedItem === item.id;
               return (
                 <Fragment key={item.id}>
                   <TableRow hover>
                     <TableCell component="th" scope="row">
-                      <Button size="small" aria-expanded={open} onClick={() => setExpandedItem(open ? null : item.id)}
-                        sx={{ p: 0, textAlign: 'left', justifyContent: 'flex-start', textTransform: 'none', lineHeight: 1.4 }}>
-                        {item.name}
-                      </Button>
+                      {item.shared ? (
+                        <Button size="small" aria-expanded={open} onClick={() => setExpandedItem(open ? null : item.id)}
+                          sx={{ p: 0, textAlign: 'left', justifyContent: 'flex-start', textTransform: 'none', lineHeight: 1.4 }}>
+                          {item.name}
+                        </Button>
+                      ) : <Typography variant="body2">{item.name}</Typography>}
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                         {item.shared ? 'Team' : 'Pro Person'}
                       </Typography>
@@ -321,9 +322,6 @@ function EventPacking({ eventId }: { eventId: string }) {
                               {item.storageLocation} · {item.inventoryQuantity} Stück im Teaminventar
                             </Typography>
                           )}
-                          <Typography variant="body2" color="text.secondary">
-                            Stückpreis {packingPrice(price, true)} · Gesamt {packingPrice(packingTotal(item.quantity, price))}
-                          </Typography>
                           {item.contributions.length > 0 && (
                             <Box component="ul" sx={{ my: 0, pl: 2.5 }}>
                               {item.contributions.map(entry => (
@@ -333,20 +331,18 @@ function EventPacking({ eventId }: { eventId: string }) {
                               ))}
                             </Box>
                           )}
-                          {item.shared && (
-                            <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-                              <Button size="small" variant="outlined" disabled={busy || loading || (pledged >= item.quantity && !myOwn)}
-                                onClick={() => setEditor({ itemId: item.id, fromInventory: false })}>
-                                {myOwn ? 'Eigenen Beitrag bearbeiten' : 'Eigenes Material zusagen'}
+                          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+                            <Button size="small" variant="outlined" disabled={busy || loading || (pledged >= item.quantity && !myOwn)}
+                              onClick={() => setEditor({ itemId: item.id, fromInventory: false })}>
+                              {myOwn ? 'Eigenen Beitrag bearbeiten' : 'Eigenes Material zusagen'}
+                            </Button>
+                            {(item.storageLocation || myInventory) && (
+                              <Button size="small" variant="outlined" disabled={busy || loading || (pledged >= item.quantity && !myInventory)}
+                                onClick={() => setEditor({ itemId: item.id, fromInventory: true })}>
+                                {myInventory ? 'Inventarbeitrag bearbeiten' : 'Teaminventar zusagen'}
                               </Button>
-                              {(item.storageLocation || myInventory) && (
-                                <Button size="small" variant="outlined" disabled={busy || loading || (pledged >= item.quantity && !myInventory)}
-                                  onClick={() => setEditor({ itemId: item.id, fromInventory: true })}>
-                                  {myInventory ? 'Inventarbeitrag bearbeiten' : 'Teaminventar zusagen'}
-                                </Button>
-                              )}
-                            </Stack>
-                          )}
+                            )}
+                          </Stack>
                         </Stack>
                       </TableCell>
                     </TableRow>
@@ -476,8 +472,8 @@ function EventPacking({ eventId }: { eventId: string }) {
           template={{
             name: list.name,
             category: list.category,
-            items: list.items.map(({ id, name, quantity, shared, inventoryId, category, unitPrice }) => ({
-              id, name, quantity, shared, inventoryId, category, unitPrice,
+            items: list.items.map(({ id, name, quantity, shared, inventoryId, category, materialSet }) => ({
+              id, name, quantity, shared, inventoryId, category, materialSet,
             })),
           }}
           inventory={inventory}
