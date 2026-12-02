@@ -67,6 +67,7 @@ jobs:
           context: .
           file: Dockerfile
           push: true
+          build-args: RELEASE_VERSION=${{ steps.get_tag.outputs.tag }}
           tags: |
             ghcr.io/${{ steps.repo_details.outputs.owner }}/${{ steps.repo_details.outputs.repo }}:${{ steps.get_tag.outputs.tag }}
             ghcr.io/${{ steps.repo_details.outputs.owner }}/${{ steps.repo_details.outputs.repo }}:latest
