@@ -657,10 +657,6 @@ export default function Forum_Post() {
                 <Box
                   sx={{
                     mb: 2,
-                    height: 200,
-                    minHeight: 150,
-                    resize: 'vertical',
-                    overflow: 'hidden',
                     borderBottom: '2px solid rgba(255, 255, 255, 0.08)',
                     borderRadius: '0 0 4px 4px',
                     '&:hover': {
@@ -674,7 +670,7 @@ export default function Forum_Post() {
                       value={replyContent}
                       onChange={setReplyContent}
                       placeholder="Schreibe eine Antwort..."
-                      height="100%"
+                      autoGrow
                     />
                   ) : (
                     <Box
@@ -683,7 +679,7 @@ export default function Forum_Post() {
                       onClick={() => setReplyEditorOpen(true)}
                       sx={{
                         width: '100%',
-                        height: '100%',
+                        minHeight: 192,
                         p: 2,
                         textAlign: 'left',
                         verticalAlign: 'top',

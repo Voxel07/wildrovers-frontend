@@ -134,6 +134,7 @@ export interface ForumAnswer {
   dislikes?: number;
   /** User name of the creator, "deleted" for removed accounts. */
   creator?: string;
+  creatorPhotoUrl?: string | null;
   [key: string]: unknown;
 }
 

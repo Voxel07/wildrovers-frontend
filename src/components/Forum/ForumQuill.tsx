@@ -19,6 +19,10 @@ export interface ForumQuillProps {
   /** Shows the content as static HTML instead of an editor. */
   readOnly?: boolean;
   height?: number | string;
+  /** Grows with its content (text, pasted images) instead of scrolling inside a fixed height. */
+  autoGrow?: boolean;
+  /** Minimum height of the writing area in auto-grow mode. */
+  minHeight?: number;
 }
 
 /** Methods reachable through a ref on ForumQuill. */
@@ -34,6 +38,27 @@ interface ResizeTarget {
 }
 
 const noModules = { toolbar: false };
+
+// Quill builds the toolbar itself, so its buttons get their tooltips after it is rendered.
+const TOOLBAR_TOOLTIPS: ReadonlyArray<readonly [selector: string, label: string]> = [
+  ['.ql-size .ql-picker-label', 'Schriftgröße'],
+  ['button.ql-bold', 'Fett'],
+  ['button.ql-italic', 'Kursiv'],
+  ['button.ql-underline', 'Unterstrichen'],
+  ['button.ql-strike', 'Durchgestrichen'],
+  ['button.ql-blockquote', 'Zitat'],
+  ['button.ql-list[value="ordered"]', 'Nummerierte Liste'],
+  ['button.ql-list[value="bullet"]', 'Aufzählung'],
+  ['button.ql-indent[value="-1"]', 'Einzug verringern'],
+  ['button.ql-indent[value="+1"]', 'Einzug erhöhen'],
+  ['button.ql-link', 'Link einfügen'],
+  ['button.ql-image', 'Bild hochladen'],
+  ['button.ql-table', 'Tabelle einfügen'],
+  ['.ql-align .ql-picker-label', 'Ausrichtung'],
+  ['.ql-color .ql-picker-label', 'Textfarbe'],
+  ['.ql-background .ql-picker-label', 'Hintergrundfarbe'],
+  ['button.ql-clean', 'Formatierung entfernen'],
+];
 
 // Match the server's maximum edge. Preserve other formats and use the original if
 // decoding or encoding is unavailable, or produces a larger file.
@@ -67,7 +92,7 @@ async function resizeForumPhoto(file: File): Promise<Blob> {
   }
 }
 
-const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onChange, placeholder, style, readOnly, height }, ref) => {
+const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onChange, placeholder, style, readOnly, height, autoGrow, minHeight = 150 }, ref) => {
   const alertsManagerRef = use(AlertsContext);
   const quillRef = useRef<ReactQuill>(null);
 
@@ -255,6 +280,20 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
     };
   }, [readOnly, imageHandler]);
 
+  // ReactQuill (re)creates the editor and its toolbar when the modules change.
+  useEffect(() => {
+    if (readOnly) return;
+    const toolbar = quillRef.current?.getEditor().getModule('toolbar') as { container?: HTMLElement } | undefined;
+    const container = toolbar?.container;
+    if (!container) return;
+    for (const [selector, label] of TOOLBAR_TOOLTIPS) {
+      container.querySelectorAll(selector).forEach(el => {
+        el.setAttribute('title', label);
+        el.setAttribute('aria-label', label);
+      });
+    }
+  }, [readOnly, myModules]);
+
   // Displaying content needs no editor; ForumContent renders the stored HTML directly.
   if (readOnly) {
     return <ForumContent html={value} />;
@@ -278,7 +317,18 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
   `;
 
   return (
-    <Box sx={{ position: 'relative', width: '100%', height: height || '100%', ...style }}>
+    <Box
+      sx={{
+        position: 'relative',
+        width: '100%',
+        height: autoGrow ? 'auto' : height || '100%',
+        ...(autoGrow && {
+          '& .ql-container': { height: 'auto' },
+          '& .ql-editor': { height: 'auto', minHeight, overflowY: 'visible' },
+        }),
+        ...style,
+      }}
+    >
       <style>{editorStyles}</style>
       <ReactQuill
         ref={quillRef}
@@ -287,7 +337,7 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
         value={value}
         onChange={onChange}
         placeholder={placeholder}
-        style={{ height: '100%' }}
+        style={{ height: autoGrow ? 'auto' : '100%' }}
       />
 
       {/* Image resize handles — fixed-position overlay, driven by rAF */}

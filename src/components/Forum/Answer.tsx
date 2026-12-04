@@ -1,5 +1,5 @@
 import { useState, use } from 'react';
-import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
+import api, { extractErrorMessage, getErrorStatus, apiUrl } from '../../helper/api';
 
 // Mui
 import Card from '@mui/material/Card';
@@ -114,8 +114,9 @@ export default function Answer(props: AnswerProps) {
           <Grid size={{ xs: 12 }}>
             <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
               <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
-                <Avatar 
-                  alt={answer.creator ? answer.creator[0].toUpperCase() : 'U'} 
+                <Avatar
+                  alt={answer.creator ? answer.creator[0].toUpperCase() : 'U'}
+                  src={apiUrl(answer.creatorPhotoUrl)}
                   sx={{ bgcolor: 'secondary.main', color: 'secondary.contrastText', width: 32, height: 32, fontWeight: 'bold', fontSize: '0.9rem', flexShrink: 0 }}
                 />
                 <Box sx={{ minWidth: 0 }}>
@@ -194,6 +195,7 @@ export default function Answer(props: AnswerProps) {
                     value={editContent}
                     onChange={setEditContent}
                     placeholder="Schreibe deine Antwort..."
+                    autoGrow
                   />
                 </Box>
               </Box>
