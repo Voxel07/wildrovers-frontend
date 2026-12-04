@@ -6,6 +6,7 @@ import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 import Grid from '@mui/material/Grid';
 import Box from '@mui/material/Box';
 import LibraryBooksIcon from '@mui/icons-material/LibraryBooks';
+import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import Tooltip from '@mui/material/Tooltip';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import TopicIcon from '@mui/icons-material/Topic';
@@ -158,8 +159,11 @@ export default function Topic(props: TopicProps) {
 
   const isCreatorOrAdmin = auth.user === creator || isModerator(auth.roles);
 
+  // The Teamkasse topic shows the team cash and has no posts.
+  const isTreasury = props.topic.specialType === 'TREASURY';
+
   const topicChipsDesktop = [
-    { tooltip: "Beiträge", icon: <TopicIcon />, label: postCount },
+    ...(isTreasury ? [] : [{ tooltip: "Beiträge", icon: <TopicIcon />, label: postCount }]),
     { tooltip: "Aufrufe", icon: <VisibilityIcon />, label: views }
   ];
 
@@ -183,11 +187,15 @@ export default function Topic(props: TopicProps) {
       >
         <Grid size={{ xs: 12, sm: 6, md: 5, lg: 6 }} onClick={redirectToTopic} sx={{ cursor: 'pointer', pl: { xs: 1, sm: 0 } }}>
           <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-            <LibraryBooksIcon
-              color={allPostsViewed ? "disabled" : "primary"}
-              fontSize="medium"
-              sx={{ opacity: allPostsViewed ? 0.5 : 1, flexShrink: 0 }}
-            />
+            {isTreasury ? (
+              <AccountBalanceWalletIcon color="primary" fontSize="medium" sx={{ flexShrink: 0 }} />
+            ) : (
+              <LibraryBooksIcon
+                color={allPostsViewed ? "disabled" : "primary"}
+                fontSize="medium"
+                sx={{ opacity: allPostsViewed ? 0.5 : 1, flexShrink: 0 }}
+              />
+            )}
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography variant="subtitle1" sx={{ fontWeight: 'bold' }}>
                 {topic}
@@ -204,7 +212,11 @@ export default function Topic(props: TopicProps) {
         </Grid>
 
         <Grid size={{ xs: 12, sm: 3, md: 4, lg: 3 }} sx={{ display: { xs: 'none', sm: 'block' } }}>
-          {(postCount ?? 0) > 0 && post ? lastEntry() : (
+          {isTreasury ? (
+            <Typography variant="caption" color="text.secondary">
+              Teamkasse (Bankkonto und PayPal)
+            </Typography>
+          ) : (postCount ?? 0) > 0 && post ? lastEntry() : (
             <Typography variant="caption" color="text.secondary">
               Keine Beiträge
             </Typography>

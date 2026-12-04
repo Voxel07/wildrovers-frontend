@@ -27,6 +27,7 @@ import Post from '../../components/Forum/Posts';
 import { convertTimestamp } from '../../helper/converter';
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
 import ForumChips from '../../components/Forum/ForumChips';
+import TreasuryWidget from '../../components/Treasury/TreasuryWidget';
 import type { ForumPost, ForumTopic } from '../../types';
 
 interface FetchState {
@@ -175,11 +176,13 @@ export default function Forum_Topic() {
   }
 
   const { topic, postCount, creationDate, creator } = topicData;
+  // The Teamkasse topic shows the team cash and has no posts.
+  const isTreasury = topicData.specialType === 'TREASURY';
 
   const topicChips = [
     { tooltip: "Ersteller", icon: <PersonOutlineIcon />, label: creator || 'Unbekannt' },
     { tooltip: "Erstellungsdatum", icon: <EventNoteIcon />, label: convertTimestamp(creationDate, true) },
-    { tooltip: "Beiträge", icon: <ForumIcon />, label: postCount }
+    ...(isTreasury ? [] : [{ tooltip: "Beiträge", icon: <ForumIcon />, label: postCount }]),
   ];
 
   return (
@@ -223,16 +226,20 @@ export default function Forum_Topic() {
         <Divider />
 
 
-        <AccordionDetails sx={{ p: 0 }}>
-          <Post
-            posts={sortedPosts}
-            topicId={id}
-            topic={topic}
-            total={postTotal}
-            page={paging.page}
-            rowsPerPage={paging.size}
-            onPageChange={loadPostPage}
-          />
+        <AccordionDetails sx={{ p: isTreasury ? { xs: 1, md: 2 } : 0 }}>
+          {isTreasury ? (
+            <TreasuryWidget standalone />
+          ) : (
+            <Post
+              posts={sortedPosts}
+              topicId={id}
+              topic={topic}
+              total={postTotal}
+              page={paging.page}
+              rowsPerPage={paging.size}
+              onPageChange={loadPostPage}
+            />
+          )}
         </AccordionDetails>
       </Accordion>
 

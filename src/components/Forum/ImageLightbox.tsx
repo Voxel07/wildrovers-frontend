@@ -60,7 +60,8 @@ export default function ImageLightbox({ src, alt, onClose }: ImageLightboxProps)
     observerRef.current = null;
     viewportRef.current = node;
     if (!node) return;
-    const measure = () => setViewport({ width: node.clientWidth, height: node.clientHeight });
+    // Outer size: the scrollbars a zoomed image adds must not change the fitted size.
+    const measure = () => setViewport({ width: node.offsetWidth, height: node.offsetHeight });
     measure();
     observerRef.current = new ResizeObserver(measure);
     observerRef.current.observe(node);

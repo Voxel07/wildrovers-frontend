@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, use, useCallback } from 'react';
+import { useState, useEffect, useMemo, use, useCallback, type KeyboardEvent } from 'react';
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 
 // Mui
@@ -139,13 +139,21 @@ function lastAccount(): Account {
   return localStorage.getItem(ACCOUNT_KEY) === 'PAYPAL' ? 'PAYPAL' : 'BANK';
 }
 
+interface TreasuryWidgetProps {
+  /**
+   * Shown as the content of the Teamkasse topic: always expanded, and tells visitors and
+   * guests that it is for the team. Otherwise it is a collapsible card that renders nothing
+   * for them.
+   */
+  standalone?: boolean;
+}
+
 /**
- * Team cash on the bank account and PayPal, for the forum page: balance per account and in
- * total, income and spending per year, and the bookings with who paid or received the money
- * and who entered it. Vorstand and Admin can add and delete bookings. Renders nothing for
- * visitors and guests.
+ * Team cash on the bank account and PayPal: balance per account and in total, income and
+ * spending per year, and the bookings with who paid or received the money and who entered it.
+ * Vorstand and Admin can add and delete bookings.
  */
-const TreasuryWidget = () => {
+const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
   const { auth, ready } = useAuth();
   const alerts = use(AlertsContext);
   const isTeam = auth.isAuthenticated && TEAM_ROLES.includes(auth.roles ?? '');
@@ -153,7 +161,8 @@ const TreasuryWidget = () => {
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
-  const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === '1');
+  const [storedOpen, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === '1');
+  const open = standalone || storedOpen;
   const [year, setYear] = useState<string>(String(new Date().getFullYear()));
   const [accountFilter, setAccountFilter] = useState<Account | 'all'>('all');
   const [showAll, setShowAll] = useState(false);
@@ -178,6 +187,7 @@ const TreasuryWidget = () => {
   }, [ready, isTeam, auth.userId, load]);
 
   const toggleOpen = () => {
+    if (standalone) return;
     setOpen((prev) => {
       localStorage.setItem(OPEN_KEY, prev ? '0' : '1');
       return !prev;
@@ -223,23 +233,31 @@ const TreasuryWidget = () => {
     }
   };
 
-  if (!isTeam || hidden) return null;
+  if (!isTeam || hidden) {
+    return standalone ? (
+      <Alert severity="info">
+        Die Teamkasse ist nur für Teammitglieder sichtbar{auth.isAuthenticated ? '' : ' – bitte melde dich an'}.
+      </Alert>
+    ) : null;
+  }
 
   const balanceOf = (account: Account) => cents(ledger?.accounts?.find((a) => a.account === account)?.balance ?? 0);
   const visibleEntries = showAll ? shown : shown.slice(0, PAGE);
   const balanceColor = (value: number) => (value < 0 ? 'error.main' : 'secondary.main');
 
   return (
-    <Card sx={{ mb: 3, border: '1px solid rgba(255, 255, 255, 0.08)' }}>
+    <Card sx={standalone ? { boxShadow: 'none', bgcolor: 'transparent' } : { mb: 3, border: '1px solid rgba(255, 255, 255, 0.08)' }}>
       <CardContent sx={{ pb: '16px !important' }}>
         {/* Header: always visible, shows the balances */}
         <Box
-          onClick={toggleOpen}
-          role="button"
-          aria-expanded={open}
-          tabIndex={0}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleOpen(); } }}
-          sx={{ display: 'flex', alignItems: 'center', columnGap: 3, rowGap: 1, cursor: 'pointer', flexWrap: 'wrap' }}
+          {...(standalone ? {} : {
+            onClick: toggleOpen,
+            role: 'button',
+            'aria-expanded': open,
+            tabIndex: 0,
+            onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleOpen(); } },
+          })}
+          sx={{ display: 'flex', alignItems: 'center', columnGap: 3, rowGap: 1, cursor: standalone ? 'default' : 'pointer', flexWrap: 'wrap' }}
         >
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexGrow: 1 }}>
             <AccountBalanceWalletIcon color="primary" />
@@ -272,7 +290,9 @@ const TreasuryWidget = () => {
           ) : !error ? (
             <Skeleton width={220} height={40} />
           ) : null}
-          <ExpandMoreIcon sx={{ transition: 'transform 0.2s', transform: open ? 'rotate(180deg)' : 'none' }} />
+          {!standalone && (
+            <ExpandMoreIcon sx={{ transition: 'transform 0.2s', transform: open ? 'rotate(180deg)' : 'none' }} />
+          )}
         </Box>
 
         {error && (

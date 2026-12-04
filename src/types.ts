@@ -98,6 +98,8 @@ export interface ForumTopic {
   categoryName?: string;
   latestPost?: LatestPost | null;
   allViewed?: boolean | null;
+  /** "TREASURY" for the Teamkasse topic, which shows the team cash instead of posts. */
+  specialType?: string | null;
   /** Set on a topic shown before the server confirmed it. */
   isOptimistic?: boolean;
   [key: string]: unknown;

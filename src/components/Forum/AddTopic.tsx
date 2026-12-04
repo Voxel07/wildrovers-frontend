@@ -18,8 +18,18 @@ import TextField from '@mui/material/TextField';
 // Button
 import Button from '@mui/material/Button';
 import { Container, Typography, Box } from '@mui/material';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Checkbox from '@mui/material/Checkbox';
 import { AlertsContext } from '../../components/utils/AlertsManager';
+import useAuth from '../../context/useAuth';
 import type { ForumTopic } from '../../types';
+
+/** Answer of GET /treasury/topic. */
+interface TreasuryTopicInfo {
+    exists: boolean;
+    topic: string | null;
+    categoryName: string | null;
+}
 
 interface AddTopicProps {
     ref?: Ref<HTMLDivElement>;
@@ -61,12 +71,24 @@ const style = {
 const AddTopic = ({ ref, ...props }: AddTopicProps) => {
     const [state, setState] = useState<{ resCode: number | null; resData: string | null }>({ resCode: null, resData: null });
     const alertsManagerRef = use(AlertsContext);
+    const { auth } = useAuth();
+    // Vorstand and Admin may make a new topic the Teamkasse topic, while there is none.
+    const canCreateTreasury = !props.topicToEdit && (auth.roles === 'Vorstand' || auth.roles === 'Admin');
+    const [treasuryTopic, setTreasuryTopic] = useState<TreasuryTopicInfo | null>(null);
+    const [asTreasury, setAsTreasury] = useState(false);
+
+    useEffect(() => {
+        if (!canCreateTreasury) return;
+        api.get<TreasuryTopicInfo>('/treasury/topic')
+            .then((res) => setTreasuryTopic(res.data))
+            .catch(() => setTreasuryTopic(null));
+    }, [canCreateTreasury]);
 
     const validationSchema = yup.object({
         Topic: yup.string().required("Name des Themas ist erforderlich").min(3, "Name muss min. 3 Zeichen haben").max(35, "Name darf max. 35 Zeichen haben"),
     });
 
-    const { register, handleSubmit: handleFormSubmit, reset, watch, formState: { errors, isSubmitting } } = useForm<TopicFormValues>({
+    const { register, handleSubmit: handleFormSubmit, reset, watch, setValue, formState: { errors, isSubmitting } } = useForm<TopicFormValues>({
         resolver: yupResolver(validationSchema),
         defaultValues: {
             Topic: props.topicToEdit ? props.topicToEdit.topic : '',
@@ -88,7 +110,8 @@ const AddTopic = ({ ref, ...props }: AddTopicProps) => {
             id: props.topicToEdit!.id,
             topic: vals.Topic
         } : {
-            topic: vals.Topic
+            topic: vals.Topic,
+            ...(asTreasury ? { specialType: 'TREASURY' } : {}),
         };
         const method = isEdit ? 'post' : 'put';
         const params = isEdit ? {} : { category: props.category.id };
@@ -158,6 +181,34 @@ const AddTopic = ({ ref, ...props }: AddTopicProps) => {
                         {...register("Topic")}
                         sx={{ mb: 3, width: '100%' }}
                     />
+                    {canCreateTreasury && treasuryTopic && !treasuryTopic.exists && (
+                        <Box sx={{ mb: 3 }}>
+                            <FormControlLabel
+                                control={
+                                    <Checkbox
+                                        checked={asTreasury}
+                                        onChange={(e) => {
+                                            setAsTreasury(e.target.checked);
+                                            if (e.target.checked && !topicName.trim()) {
+                                                setValue('Topic', 'Teamkasse', { shouldValidate: true });
+                                            }
+                                        }}
+                                    />
+                                }
+                                label="Als Teamkasse-Thema anlegen"
+                            />
+                            <Typography variant="body2" color="text.secondary" sx={{ ml: 4 }}>
+                                Das Thema zeigt die Teamkasse (Bankkonto und PayPal) und hat keine Beiträge.
+                                Es kann nur ein Teamkasse-Thema geben.
+                            </Typography>
+                        </Box>
+                    )}
+                    {canCreateTreasury && treasuryTopic?.exists && (
+                        <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                            Die Teamkasse ist schon im Thema „{treasuryTopic.topic}“ ({treasuryTopic.categoryName}).
+                            Um sie hier anzulegen, lösche zuerst das bestehende Thema. Die Buchungen bleiben erhalten.
+                        </Typography>
+                    )}
                     <Grid container sx={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                         <Button onClick={props.callback} color="error"> Abbrechen </Button>
                         <Button disabled={isSubmitting} type="submit">
