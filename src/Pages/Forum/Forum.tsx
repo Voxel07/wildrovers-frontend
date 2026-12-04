@@ -19,6 +19,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import Category from '../../components/Forum/Category';
 import AddCategory from '../../components/Forum/AddCategory';
 import Skeleton_Category from '../../components/Forum/Skeleton_Category';
+import TreasuryWidget from '../../components/Treasury/TreasuryWidget';
 import type { ForumCategory, ForumTopic } from '../../types';
 
 type SortField = 'position' | 'category' | 'creator' | 'creationDate' | 'topicCount' | 'visibility';
@@ -148,6 +149,9 @@ const Forum = () => {
                     </Button>
                 )}
             </Box>
+
+            {/* Team cash box: only shown to team members */}
+            <TreasuryWidget />
 
             {/* Table Header */}
             <Box sx={{ 
