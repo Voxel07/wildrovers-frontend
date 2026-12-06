@@ -27,8 +27,6 @@ import type { ForumTopic } from '../../types';
 /** Answer of GET /treasury/topic and GET /fees/topic. */
 interface SpecialTopicInfo {
     exists: boolean;
-    topic: string | null;
-    categoryName: string | null;
 }
 
 interface AddTopicProps {
@@ -229,18 +227,6 @@ const AddTopic = ({ ref, ...props }: AddTopicProps) => {
                                 Zahlung, Vorstand oder Admin bestätigen sie; sie wird dann in der Teamkasse gebucht.
                             </Typography>
                         </Box>
-                    )}
-                    {canCreateTreasury && treasuryTopic?.exists && (
-                        <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                            Die Teamkasse ist schon im Thema „{treasuryTopic.topic}“ ({treasuryTopic.categoryName}).
-                            Um sie hier anzulegen, lösche zuerst das bestehende Thema. Die Buchungen bleiben erhalten.
-                        </Typography>
-                    )}
-                    {canCreateTreasury && feesTopic?.exists && (
-                        <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                            Das Mitgliedsbeiträge-Thema ist schon „{feesTopic.topic}“ ({feesTopic.categoryName}).
-                            Um es hier anzulegen, lösche zuerst das bestehende Thema. Beitragsjahre und Zahlungen bleiben erhalten.
-                        </Typography>
                     )}
                     {canCreateTreasury && specialLoadFailed && (
                         <Alert severity="warning" sx={{ mb: 3 }}>
