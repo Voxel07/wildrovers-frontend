@@ -1,7 +1,7 @@
 import { Fragment, use, useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Alert, Box, Button, Checkbox, CircularProgress, Container, Dialog, DialogActions,
-  DialogContent, DialogTitle, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  DialogContent, DialogTitle, Link as MuiLink, ListSubheader, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   TextField, Typography,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -15,7 +15,7 @@ import ConfirmDialog from '../../components/utils/ConfirmDialog';
 import useAuth from '../../context/useAuth';
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 import type {
-  EventPackingItem, EventPackingList, InventoryItem, PackingCheck, PackingOffer, PackingOfferInput, PackingTemplate,
+  AttachedPackingList, EventPackingItem, EventPackingList, InventoryItem, PackingCheck, PackingOffer, PackingOfferInput, PackingTemplate,
 } from '../../helper/packing';
 import { TemplateForm } from './PackingForms';
 import { packingMatches } from '../../helper/packing';
@@ -121,8 +121,8 @@ function EventPacking({ eventId }: { eventId: string }) {
   const [assemblies, setAssemblies] = useState<PackingTemplate[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [templateId, setTemplateId] = useState<number | ''>('');
-  const [listEditorOpen, setListEditorOpen] = useState(false);
-  const [confirmDetach, setConfirmDetach] = useState(false);
+  const [listEditor, setListEditor] = useState<AttachedPackingList | null>(null);
+  const [listToDetach, setListToDetach] = useState<AttachedPackingList | null>(null);
   const [editor, setEditor] = useState<ContributionEditor | null>(null);
   const [offerEditor, setOfferEditor] = useState<{ offer: PackingOffer | null } | null>(null);
   const [offerToRemove, setOfferToRemove] = useState<PackingOffer | null>(null);
@@ -142,15 +142,18 @@ function EventPacking({ eventId }: { eventId: string }) {
       const requests: Promise<unknown>[] = [];
       if (data.canAttach) {
         requests.push(api.get<PackingTemplate[]>('/packing/templates', { signal }).then(response => {
-          setTemplates(response.data.filter(template => template.name !== data.standardName));
+          setTemplates(response.data);
         }));
       }
-      if (data.canManage && data.name) {
-        requests.push(api.get<InventoryItem[]>('/packing/inventory', { signal }).then(response => {
-          setInventory(response.data);
-        }));
+      // Sets can be attached as a whole and inserted while editing an attached list.
+      if (data.canAttach || (data.canManage && data.lists.length > 0)) {
         requests.push(api.get<PackingTemplate[]>('/packing/assemblies', { signal }).then(response => {
           setAssemblies(response.data);
+        }));
+      }
+      if (data.canManage && data.lists.length > 0) {
+        requests.push(api.get<InventoryItem[]>('/packing/inventory', { signal }).then(response => {
+          setInventory(response.data);
         }));
       }
       await Promise.all(requests);
@@ -174,6 +177,7 @@ function EventPacking({ eventId }: { eventId: string }) {
     try {
       const { data } = await api.post<EventPackingList>(url, { templateId });
       setList(data);
+      setTemplateId('');
       await load();
     } catch (err) {
       alerts.current?.showAlert('error', extractErrorMessage(err));
@@ -183,12 +187,12 @@ function EventPacking({ eventId }: { eventId: string }) {
     }
   }
 
-  async function saveList(fields: Omit<PackingTemplate, 'id'>) {
+  async function saveList(listId: number, fields: Omit<PackingTemplate, 'id'>) {
     setBusy(true);
     try {
-      const { data } = await api.put<EventPackingList>(url, fields);
+      const { data } = await api.put<EventPackingList>(`${url}/lists/${listId}`, fields);
       setList(data);
-      setListEditorOpen(false);
+      setListEditor(null);
     } catch (err) {
       alerts.current?.showAlert('error', extractErrorMessage(err));
     } finally {
@@ -196,12 +200,11 @@ function EventPacking({ eventId }: { eventId: string }) {
     }
   }
 
-  async function detachList() {
-    setConfirmDetach(false);
+  async function detachList(attached: AttachedPackingList) {
+    setListToDetach(null);
     setBusy(true);
     try {
-      await api.delete(url);
-      setTemplateId('');
+      await api.delete(`${url}/lists/${attached.id}`);
       await load();
     } catch (err) {
       alerts.current?.showAlert('error', extractErrorMessage(err));
@@ -253,7 +256,19 @@ function EventPacking({ eventId }: { eventId: string }) {
     }
   }
 
-  const editingItem = editor && list && [...list.standardItems, ...list.items].find(item => item.id === editor.itemId);
+  const editingItem = editor && list
+    && [...list.standardItems, ...list.lists.flatMap(attached => attached.items)].find(item => item.id === editor.itemId);
+
+  // Everything that can still be attached: any template or set, whatever its name, except the
+  // automatic standard list and lists already on this event.
+  const attachedNames = new Set(list?.lists.map(attached => attached.name.trim().toLocaleLowerCase('de-DE')) ?? []);
+  const available = (options: PackingTemplate[], standard: boolean) => options.filter(option => {
+    const name = option.name.trim().toLocaleLowerCase('de-DE');
+    return !attachedNames.has(name)
+      && !(standard && list?.standardName && name === list.standardName.trim().toLocaleLowerCase('de-DE'));
+  });
+  const attachableTemplates = available(templates, true);
+  const attachableSets = available(assemblies, false);
 
   const offers = list?.offers.filter(offer => packingMatches(query, offer.name, offer.category, offer.member, offer.details)) ?? [];
 
@@ -380,7 +395,68 @@ function EventPacking({ eventId }: { eventId: string }) {
               </Button>
             </Stack>
             {list.standardName ? renderItems(list.standardItems, 'Standard-Packliste') : (
-              <Typography color="text.secondary">Für diesen Eventnamen gibt es noch keine Vorlage.</Typography>
+              <Typography color="text.secondary">
+                Für diesen Eventnamen gibt es noch keine Vorlage. Eine Vorlage mit dem Namen des Events gilt automatisch;
+                andere Listen kannst du unter „Weitere Packlisten“ hinzufügen.
+              </Typography>
+            )}
+          </Stack>
+
+          <Stack component="section" aria-labelledby="attached-packing" spacing={2}>
+            <Typography variant="h5" component="h2" id="attached-packing">Weitere Packlisten</Typography>
+            {list.lists.length === 0 && (
+              <Typography variant="body2" color="text.secondary">
+                {list.canAttach
+                  ? 'Du kannst jede Vorlage und jedes Materialset an dieses Event hängen – auch wenn der Name nicht zum Event passt.'
+                  : 'Für dieses Event wurden keine weiteren Packlisten hinzugefügt. Das können der Event-Ersteller und Moderatoren.'}
+              </Typography>
+            )}
+            {list.lists.map(attached => (
+              <Stack key={attached.id} spacing={1}>
+                <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Typography variant="h6" component="h3" sx={{ overflowWrap: 'anywhere' }}>
+                    {attached.name}
+                    {attached.assembly && (
+                      <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>Materialset</Typography>
+                    )}
+                  </Typography>
+                  {list.canManage && (
+                    <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+                      <Button variant="outlined" size="small" startIcon={<EditOutlinedIcon />} disabled={busy || loading}
+                        onClick={() => setListEditor(attached)}>
+                        Bearbeiten
+                      </Button>
+                      <Button variant="outlined" size="small" color="error" startIcon={<LinkOffIcon />} disabled={busy || loading}
+                        onClick={() => setListToDetach(attached)}>
+                        Entfernen
+                      </Button>
+                    </Stack>
+                  )}
+                </Stack>
+                {renderItems(attached.items, attached.name)}
+              </Stack>
+            ))}
+            {list.canAttach && (attachableTemplates.length > 0 || attachableSets.length > 0) && (
+              <Stack component="form" onSubmit={attach} spacing={1} direction={{ xs: 'column', sm: 'row' }}
+                sx={{ alignItems: { sm: 'flex-start' } }}>
+                <TextField select required size="small" label="Packliste hinzufügen" value={templateId}
+                  sx={{ minWidth: 260 }} onChange={event => setTemplateId(Number(event.target.value))}
+                  helperText="Wird als Kopie angehängt und kann dann für dieses Event angepasst werden.">
+                  {attachableTemplates.length > 0 && <ListSubheader>Vorlagen</ListSubheader>}
+                  {attachableTemplates.map(template => <MenuItem key={template.id} value={template.id}>{template.name}</MenuItem>)}
+                  {attachableSets.length > 0 && <ListSubheader>Materialsets</ListSubheader>}
+                  {attachableSets.map(set => <MenuItem key={set.id} value={set.id}>{set.name}</MenuItem>)}
+                </TextField>
+                <Button type="submit" variant="contained" startIcon={<AddIcon />} disabled={busy || loading || !templateId}>
+                  Hinzufügen
+                </Button>
+              </Stack>
+            )}
+            {list.canAttach && attachableTemplates.length === 0 && attachableSets.length === 0 && !loading && (
+              <Typography variant="body2" color="text.secondary">
+                Alle Vorlagen und Materialsets sind schon an dieses Event angehängt.{' '}
+                <MuiLink component={Link} to="/inventar?bereich=vorlagen">Neue Vorlage anlegen</MuiLink>
+              </Typography>
             )}
           </Stack>
 
@@ -434,45 +510,16 @@ function EventPacking({ eventId }: { eventId: string }) {
               </TableContainer>
             )}
 
-            {list.name && (
-              <>
-                <Typography variant="h6" component="h3">{list.name}</Typography>
-                {list.canManage && (
-                  <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-                    <Button variant="outlined" size="small" startIcon={<EditOutlinedIcon />} disabled={busy || loading}
-                      onClick={() => setListEditorOpen(true)}>
-                      Zusatzliste bearbeiten
-                    </Button>
-                    <Button variant="outlined" size="small" color="error" startIcon={<LinkOffIcon />} disabled={busy || loading}
-                      onClick={() => setConfirmDetach(true)}>
-                      Zusatzliste entfernen
-                    </Button>
-                  </Stack>
-                )}
-                {renderItems(list.items, list.name)}
-              </>
-            )}
-            {list.canAttach && templates.length > 0 && (
-              <Stack component="form" onSubmit={attach} spacing={1} direction={{ xs: 'column', sm: 'row' }}>
-                <TextField select required size="small" label="Zusätzliche Vorlage" value={templateId}
-                  sx={{ minWidth: 220 }} onChange={event => setTemplateId(Number(event.target.value))}>
-                  {templates.map(template => <MenuItem key={template.id} value={template.id}>{template.name}</MenuItem>)}
-                </TextField>
-                <Button type="submit" disabled={busy || loading || !templateId} sx={{ alignSelf: 'flex-start' }}>
-                  Als Zusatzliste kopieren
-                </Button>
-              </Stack>
-            )}
           </Stack>
         </Stack>
       )}
 
-      {listEditorOpen && list?.name && (
+      {listEditor && (
         <TemplateForm
           template={{
-            name: list.name,
-            category: list.category,
-            items: list.items.map(({ id, name, quantity, shared, inventoryId, category, materialSet }) => ({
+            name: listEditor.name,
+            category: listEditor.category,
+            items: listEditor.items.map(({ id, name, quantity, shared, inventoryId, category, materialSet }) => ({
               id, name, quantity, shared, inventoryId, category, materialSet,
             })),
           }}
@@ -482,17 +529,17 @@ function EventPacking({ eventId }: { eventId: string }) {
           title="Packliste des Events bearbeiten"
           nameLabel="Name der Packliste"
           notice="Änderungen gelten nur für dieses Event. Entfernte Gegenstände verlieren ihre Zusagen und Haken."
-          onClose={() => setListEditorOpen(false)}
-          onSave={fields => void saveList(fields)}
+          onClose={() => setListEditor(null)}
+          onSave={fields => void saveList(listEditor.id, fields)}
         />
       )}
       <ConfirmDialog
-        open={confirmDetach}
-        title="Zusatzliste entfernen?"
-        message="Alle Zusagen und Haken dieser Zusatzliste gehen verloren."
-        confirmLabel="Zusatzliste entfernen"
-        onConfirm={() => void detachList()}
-        onCancel={() => setConfirmDetach(false)}
+        open={Boolean(listToDetach)}
+        title={`„${listToDetach?.name ?? ''}“ entfernen?`}
+        message="Die Packliste wird von diesem Event entfernt. Alle Zusagen und Haken darauf gehen verloren. Die Vorlage selbst bleibt erhalten."
+        confirmLabel="Entfernen"
+        onConfirm={() => { if (listToDetach) void detachList(listToDetach); }}
+        onCancel={() => setListToDetach(null)}
       />
       {offerEditor && (
         <OfferForm offer={offerEditor.offer} busy={busy} onClose={() => setOfferEditor(null)}

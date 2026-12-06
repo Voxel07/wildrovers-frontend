@@ -98,7 +98,7 @@ export interface ForumTopic {
   categoryName?: string;
   latestPost?: LatestPost | null;
   allViewed?: boolean | null;
-  /** "TREASURY" for the Teamkasse topic, which shows the team cash instead of posts. */
+  /** "TREASURY" for the Teamkasse topic (team cash instead of posts); "FEES" for the Mitgliedsbeiträge topic (one post per year with the fee list). */
   specialType?: string | null;
   /** Set on a topic shown before the server confirmed it. */
   isOptimistic?: boolean;

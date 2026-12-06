@@ -31,11 +31,13 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
 
 // Eigene
 import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../utils/AlertsManager';
 import ConfirmDialog from '../utils/ConfirmDialog';
+import { ReceiptChip, ReceiptPicker, ReceiptsDialog, uploadReceipts, type Receipt } from './Receipts';
 
 type Direction = 'IN' | 'OUT' | 'TRANSFER';
 type Account = 'BANK' | 'PAYPAL';
@@ -64,6 +66,8 @@ interface TreasuryEntry {
   recordedById: number | null;
   recordedByName: string;
   createdAt: number;
+  /** Receipts (Belege), oldest first. */
+  receipts: Receipt[];
 }
 
 interface Ledger {
@@ -168,6 +172,9 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
   const [showAll, setShowAll] = useState(false);
   const [adding, setAdding] = useState(false);
   const [toDelete, setToDelete] = useState<TreasuryEntry | null>(null);
+  // Id only: the dialog shows the receipts of the freshly loaded ledger after each change.
+  const [receiptsOf, setReceiptsOf] = useState<number | null>(null);
+  const receiptsEntry = ledger?.entries.find((e) => e.id === receiptsOf) ?? null;
 
   const load = useCallback(() => {
     setError(null);
@@ -382,6 +389,7 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
                       entry={entry}
                       canDelete={ledger.canEdit}
                       onDelete={() => setToDelete(entry)}
+                      onReceipts={() => setReceiptsOf(entry.id)}
                     />
                   ))}
                 </Stack>
@@ -401,13 +409,28 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
       {adding && (
         <AddEntryDialog
           onClose={() => setAdding(false)}
-          onSaved={(entry) => {
+          onSaved={(entry, receiptErrors) => {
             setAdding(false);
             setYear(entry.date.slice(0, 4));
-            alerts.current?.showAlert('success', 'Buchung gespeichert');
+            if (receiptErrors.length > 0) {
+              alerts.current?.showAlert('warning', `Buchung gespeichert, aber ${receiptErrors.length === 1 ? 'ein Beleg' : `${receiptErrors.length} Belege`} konnte${receiptErrors.length === 1 ? '' : 'n'} nicht hochgeladen werden: ${receiptErrors.join('; ')}`);
+            } else {
+              alerts.current?.showAlert('success', 'Buchung gespeichert');
+            }
             load();
           }}
           recorder={auth.user ?? ''}
+        />
+      )}
+
+      {receiptsEntry && ledger && (
+        <ReceiptsDialog
+          entryId={receiptsEntry.id}
+          title={`${receiptsEntry.description} (${euro.format(receiptsEntry.amount)}, ${formatDate(receiptsEntry.date)})`}
+          receipts={receiptsEntry.receipts ?? []}
+          canEdit={ledger.canEdit}
+          onClose={() => setReceiptsOf(null)}
+          onChanged={load}
         />
       )}
 
@@ -415,7 +438,7 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
         open={!!toDelete}
         title="Buchung löschen?"
         message={toDelete
-          ? `${DIRECTION_STYLE[toDelete.direction]?.label ?? 'Buchung'} über ${euro.format(toDelete.amount)} vom ${formatDate(toDelete.date)} („${toDelete.description}“) wird endgültig gelöscht.`
+          ? `${DIRECTION_STYLE[toDelete.direction]?.label ?? 'Buchung'} über ${euro.format(toDelete.amount)} vom ${formatDate(toDelete.date)} („${toDelete.description}“) wird endgültig gelöscht${toDelete.receipts?.length ? `, mit ${toDelete.receipts.length === 1 ? 'einem Beleg' : `${toDelete.receipts.length} Belegen`}` : ''}.`
           : ''}
         onConfirm={handleDelete}
         onCancel={() => setToDelete(null)}
@@ -431,7 +454,13 @@ const DIRECTION_STYLE: Record<Direction, { label: string; color: string; bg: str
 };
 
 /** One booking: date, what for, from → to, amount, and who entered it. */
-const EntryRow = ({ entry, canDelete, onDelete }: { entry: TreasuryEntry; canDelete: boolean; onDelete: () => void }) => {
+const EntryRow = ({ entry, canDelete, onDelete, onReceipts }: {
+  entry: TreasuryEntry;
+  canDelete: boolean;
+  onDelete: () => void;
+  onReceipts: () => void;
+}) => {
+  const receiptCount = entry.receipts?.length ?? 0;
   const style = DIRECTION_STYLE[entry.direction] ?? DIRECTION_STYLE.OUT;
   const account = ACCOUNT_LABELS[entry.account] ?? entry.account;
   // The team's side of a booking is the account the money went to or came from.
@@ -461,6 +490,7 @@ const EntryRow = ({ entry, canDelete, onDelete }: { entry: TreasuryEntry; canDel
             size="small"
             variant="outlined"
           />
+          {receiptCount > 0 && <ReceiptChip count={receiptCount} onClick={onReceipts} />}
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
           {formatDate(entry.date)} · {from} → {to}
@@ -474,6 +504,13 @@ const EntryRow = ({ entry, canDelete, onDelete }: { entry: TreasuryEntry; canDel
       >
         {style.sign}{euro.format(entry.amount)}
       </Typography>
+      {canDelete && receiptCount === 0 && (
+        <Tooltip title="Beleg hinzufügen">
+          <IconButton size="small" onClick={onReceipts} aria-label="Beleg hinzufügen">
+            <AddPhotoAlternateOutlinedIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      )}
       {canDelete && (
         <Tooltip title="Buchung löschen">
           <IconButton size="small" onClick={onDelete} aria-label="Buchung löschen">
@@ -487,7 +524,8 @@ const EntryRow = ({ entry, canDelete, onDelete }: { entry: TreasuryEntry; canDel
 
 interface AddEntryDialogProps {
   onClose: () => void;
-  onSaved: (entry: TreasuryEntry) => void;
+  /** The booking was saved; `receiptErrors` lists receipts that could not be uploaded. */
+  onSaved: (entry: TreasuryEntry, receiptErrors: string[]) => void;
   /** Name of the logged-in Vorstand/Admin, shown as who enters the booking. */
   recorder: string;
 }
@@ -507,6 +545,7 @@ const AddEntryDialog = ({ onClose, onSaved, recorder }: AddEntryDialogProps) => 
   const [party, setParty] = useState<Member | string | null>(null);
   const [partyText, setPartyText] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
+  const [receipts, setReceipts] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -565,7 +604,9 @@ const AddEntryDialog = ({ onClose, onSaved, recorder }: AddEntryDialogProps) => 
         feeYear: memberFee ? Number(feeYear) : null,
       });
       localStorage.setItem(ACCOUNT_KEY, account);
-      onSaved(res.data);
+      // The booking stands on its own; receipts that fail are reported, not rolled back.
+      const receiptErrors = receipts.length > 0 ? await uploadReceipts(res.data.id, receipts) : [];
+      onSaved(res.data, receiptErrors);
     } catch (err) {
       setError(extractErrorMessage(err));
       setSaving(false);
@@ -729,6 +770,8 @@ const AddEntryDialog = ({ onClose, onSaved, recorder }: AddEntryDialogProps) => 
                 : 'Wähle das Mitglied aus der Liste, damit sein Beitrag als bezahlt markiert wird.'}
             </Alert>
           )}
+
+          <ReceiptPicker files={receipts} onChange={setReceipts} disabled={saving} />
 
           <Typography variant="body2" color="text.secondary">
             Gebucht von: <strong>{recorder}</strong>

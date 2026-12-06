@@ -24,8 +24,8 @@ import { AlertsContext } from '../../components/utils/AlertsManager';
 import useAuth from '../../context/useAuth';
 import type { ForumTopic } from '../../types';
 
-/** Answer of GET /treasury/topic. */
-interface TreasuryTopicInfo {
+/** Answer of GET /treasury/topic and GET /fees/topic. */
+interface SpecialTopicInfo {
     exists: boolean;
     topic: string | null;
     categoryName: string | null;
@@ -72,17 +72,31 @@ const AddTopic = ({ ref, ...props }: AddTopicProps) => {
     const [state, setState] = useState<{ resCode: number | null; resData: string | null }>({ resCode: null, resData: null });
     const alertsManagerRef = use(AlertsContext);
     const { auth } = useAuth();
-    // Vorstand and Admin may make a new topic the Teamkasse topic, while there is none.
+    // Vorstand and Admin may make a new topic the Teamkasse or the Mitgliedsbeiträge topic,
+    // while there is none of that kind.
     const canCreateTreasury = !props.topicToEdit && (auth.roles === 'Vorstand' || auth.roles === 'Admin');
-    const [treasuryTopic, setTreasuryTopic] = useState<TreasuryTopicInfo | null>(null);
-    const [asTreasury, setAsTreasury] = useState(false);
+    const [treasuryTopic, setTreasuryTopic] = useState<SpecialTopicInfo | null>(null);
+    const [feesTopic, setFeesTopic] = useState<SpecialTopicInfo | null>(null);
+    const [special, setSpecial] = useState<'' | 'TREASURY' | 'FEES'>('');
+    // Set when GET /treasury/topic or /fees/topic failed: the special-topic options are then missing.
+    const [specialLoadFailed, setSpecialLoadFailed] = useState(false);
 
     useEffect(() => {
         if (!canCreateTreasury) return;
-        api.get<TreasuryTopicInfo>('/treasury/topic')
+        api.get<SpecialTopicInfo>('/treasury/topic')
             .then((res) => setTreasuryTopic(res.data))
-            .catch(() => setTreasuryTopic(null));
+            .catch(() => { setTreasuryTopic(null); setSpecialLoadFailed(true); });
+        api.get<SpecialTopicInfo>('/fees/topic')
+            .then((res) => setFeesTopic(res.data))
+            .catch(() => { setFeesTopic(null); setSpecialLoadFailed(true); });
     }, [canCreateTreasury]);
+
+    const chooseSpecial = (kind: 'TREASURY' | 'FEES', checked: boolean, defaultName: string) => {
+        setSpecial(checked ? kind : '');
+        if (checked && !topicName.trim()) {
+            setValue('Topic', defaultName, { shouldValidate: true });
+        }
+    };
 
     const validationSchema = yup.object({
         Topic: yup.string().required("Name des Themas ist erforderlich").min(3, "Name muss min. 3 Zeichen haben").max(35, "Name darf max. 35 Zeichen haben"),
@@ -111,7 +125,7 @@ const AddTopic = ({ ref, ...props }: AddTopicProps) => {
             topic: vals.Topic
         } : {
             topic: vals.Topic,
-            ...(asTreasury ? { specialType: 'TREASURY' } : {}),
+            ...(special ? { specialType: special } : {}),
         };
         const method = isEdit ? 'post' : 'put';
         const params = isEdit ? {} : { category: props.category.id };
@@ -177,7 +191,8 @@ const AddTopic = ({ ref, ...props }: AddTopicProps) => {
                         label="Name des Themas"
                         error={!!errors.Topic}
                         helperText={errors.Topic ? `${errors.Topic.message} (${topicName.length}/35)` : `${topicName.length}/35`}
-                        slotProps={{ htmlInput: { maxLength: 35 } }}
+                        // setValue() fills the name for a special topic; the label must move out of the way.
+                        slotProps={{ htmlInput: { maxLength: 35 }, inputLabel: { shrink: topicName.length > 0 ? true : undefined } }}
                         {...register("Topic")}
                         sx={{ mb: 3, width: '100%' }}
                     />
@@ -186,13 +201,8 @@ const AddTopic = ({ ref, ...props }: AddTopicProps) => {
                             <FormControlLabel
                                 control={
                                     <Checkbox
-                                        checked={asTreasury}
-                                        onChange={(e) => {
-                                            setAsTreasury(e.target.checked);
-                                            if (e.target.checked && !topicName.trim()) {
-                                                setValue('Topic', 'Teamkasse', { shouldValidate: true });
-                                            }
-                                        }}
+                                        checked={special === 'TREASURY'}
+                                        onChange={(e) => chooseSpecial('TREASURY', e.target.checked, 'Teamkasse')}
                                     />
                                 }
                                 label="Als Teamkasse-Thema anlegen"
@@ -203,11 +213,39 @@ const AddTopic = ({ ref, ...props }: AddTopicProps) => {
                             </Typography>
                         </Box>
                     )}
+                    {canCreateTreasury && feesTopic && !feesTopic.exists && (
+                        <Box sx={{ mb: 3 }}>
+                            <FormControlLabel
+                                control={
+                                    <Checkbox
+                                        checked={special === 'FEES'}
+                                        onChange={(e) => chooseSpecial('FEES', e.target.checked, 'Mitgliedsbeiträge')}
+                                    />
+                                }
+                                label="Als Mitgliedsbeiträge-Thema anlegen"
+                            />
+                            <Typography variant="body2" color="text.secondary" sx={{ ml: 4 }}>
+                                Jedes Jahr bekommt hier einen Beitrag mit der Liste aller Mitglieder. Mitglieder melden ihre
+                                Zahlung, Vorstand oder Admin bestätigen sie; sie wird dann in der Teamkasse gebucht.
+                            </Typography>
+                        </Box>
+                    )}
                     {canCreateTreasury && treasuryTopic?.exists && (
                         <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
                             Die Teamkasse ist schon im Thema „{treasuryTopic.topic}“ ({treasuryTopic.categoryName}).
                             Um sie hier anzulegen, lösche zuerst das bestehende Thema. Die Buchungen bleiben erhalten.
                         </Typography>
+                    )}
+                    {canCreateTreasury && feesTopic?.exists && (
+                        <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                            Das Mitgliedsbeiträge-Thema ist schon „{feesTopic.topic}“ ({feesTopic.categoryName}).
+                            Um es hier anzulegen, lösche zuerst das bestehende Thema. Beitragsjahre und Zahlungen bleiben erhalten.
+                        </Typography>
+                    )}
+                    {canCreateTreasury && specialLoadFailed && (
+                        <Alert severity="warning" sx={{ mb: 3 }}>
+                            Teamkasse und Mitgliedsbeiträge konnten nicht geladen werden. Das Thema wird als normales Thema angelegt.
+                        </Alert>
                     )}
                     <Grid container sx={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                         <Button onClick={props.callback} color="error"> Abbrechen </Button>

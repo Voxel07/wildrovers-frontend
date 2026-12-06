@@ -43,6 +43,7 @@ import ForumQuill from '../../components/Forum/LazyForumQuill';
 import Post from '../../components/Forum/Post';
 import Answer from '../../components/Forum/Answer';
 import PollWidget from '../../components/Forum/PollWidget';
+import FeeWidget from '../../components/Fees/FeeWidget';
 import PollOptionsEditor from '../../components/Forum/PollOptionsEditor';
 import ForumContent from '../../components/Forum/ForumContent';
 import PackingSummary from '../../components/Events/PackingSummary';
@@ -411,6 +412,9 @@ export default function Forum_Post() {
           <Post post={post} onUpdate={() => fetchData(true)} onDelete={() => navigate("/Forum/Topic/" + post.topicId)} onAddPoll={() => setCreatePollOpen(true)} pollsVisible={pollsVisible} onTogglePolls={() => setPollsVisible(v => !v)} />
         </AccordionDetails>
       </Accordion>
+
+      {/* Yearly fee list, when this post is the post of a fee year (team members only) */}
+      {isTeamMember && <FeeWidget key={`${post.id}:${auth.user}`} postId={post.id} />}
 
       {/* Render Polls if they exist in the post data */}
       {pollsVisible && post.polls && post.polls.length > 0 && (

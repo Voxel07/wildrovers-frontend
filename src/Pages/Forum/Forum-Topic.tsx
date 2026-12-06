@@ -24,10 +24,11 @@ import AccordionDetails from '@mui/material/AccordionDetails';
 
 // Eigene
 import Post from '../../components/Forum/Posts';
-import { convertTimestamp } from '../../helper/converter';
+import { convertTimestamp, isModerator } from '../../helper/converter';
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
 import ForumChips from '../../components/Forum/ForumChips';
 import TreasuryWidget from '../../components/Treasury/TreasuryWidget';
+import { FeesTopicIntro } from '../../components/Fees/FeeWidget';
 import type { ForumPost, ForumTopic } from '../../types';
 
 interface FetchState {
@@ -230,6 +231,10 @@ export default function Forum_Topic() {
           {isTreasury ? (
             <TreasuryWidget standalone />
           ) : (
+            <>
+            {topicData.specialType === 'FEES' && auth.isAuthenticated && (
+              <FeesTopicIntro canManage={isModerator(auth.roles)} />
+            )}
             <Post
               posts={sortedPosts}
               topicId={id}
@@ -239,6 +244,7 @@ export default function Forum_Topic() {
               rowsPerPage={paging.size}
               onPageChange={loadPostPage}
             />
+            </>
           )}
         </AccordionDetails>
       </Accordion>

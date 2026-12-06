@@ -63,13 +63,24 @@ export interface EventPackingItem {
   contributions: PackingContribution[];
 }
 
+/** A template or material set copied to one event; editable for that event only. */
+export interface AttachedPackingList {
+  id: number;
+  name: string;
+  category: string | null;
+  /** Copied from a material set rather than a template. */
+  assembly: boolean;
+  items: EventPackingItem[];
+}
+
 export interface EventPackingList {
   eventTitle: string;
+  /** The viewer may attach another template or set. */
   canAttach: boolean;
+  /** The viewer may edit or remove the attached lists (event creator or moderator). */
   canManage: boolean;
-  name: string | null;
-  category: string | null;
-  items: EventPackingItem[];
+  /** Lists attached to this event, oldest first. */
+  lists: AttachedPackingList[];
   standardName: string | null;
   standardItems: EventPackingItem[];
   offers: PackingOffer[];
