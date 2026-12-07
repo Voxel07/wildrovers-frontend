@@ -842,9 +842,22 @@ export default function Profile() {
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                         Mitgliedsbeitrag {new Date().getFullYear()}
                       </Typography>
-                      <Typography variant="body1" sx={{ fontWeight: 'medium', color: profile.hasPaidCurrentYear ? 'success.main' : 'error.main' }}>
-                        {profile.hasPaidCurrentYear ? 'Bezahlt' : 'Nicht bezahlt'}
-                      </Typography>
+                      {!profile.hasPaidCurrentYear && profile.feeDueCurrentYear === false ? (
+                        <>
+                          <Typography variant="body1" sx={{ fontWeight: 'medium', color: 'text.secondary' }}>
+                            Nicht fällig
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                            {profile.role === 'Frischling' || profile.role === 'Besucher' || !profile.memberSince
+                              ? 'Frischlinge zahlen keinen Beitrag.'
+                              : `Beitragsfrei im Aufnahmejahr, fällig ab ${Number(profile.memberSince.slice(0, 4)) + 1}.`}
+                          </Typography>
+                        </>
+                      ) : (
+                        <Typography variant="body1" sx={{ fontWeight: 'medium', color: profile.hasPaidCurrentYear ? 'success.main' : 'error.main' }}>
+                          {profile.hasPaidCurrentYear ? 'Bezahlt' : 'Nicht bezahlt'}
+                        </Typography>
+                      )}
                       {profile.paidYears && profile.paidYears.length > 0 && (
                         <Stack spacing={0.3} sx={{ mt: 0.8 }}>
                           <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 'bold', display: 'block', fontSize: '0.72rem' }}>

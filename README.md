@@ -1,70 +1,132 @@
-# Getting Started with Create React App
+# Wild Rovers – Frontend
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+The web app of the Wild Rovers team: a public website, a members' forum and the team's own tools
+for events, packing lists, finances and member fees. The UI is in German.
 
-## Available Scripts
+This repository holds the frontend (React 19, TypeScript, MUI, Vite). The REST API is the Quarkus
+backend in `wildrovers-backend`.
 
-In the project directory, you can run:
+## Features
 
-### `npm start`
+### Roles
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+| Role | Who | Can |
+| --- | --- | --- |
+| Besucher | Registered visitor | Read public forum categories, view events and RSVP as a guest |
+| Frischling | New team member | Everything team members can do (see below) |
+| Mitglied | Team member | Team-only forum categories, rules, inventory and packing lists, Teamkasse (read), member fees |
+| Vorstand | Board | Additionally: user management, Teamkasse bookings, approving member fees, special topics |
+| Admin | Administrator | Everything |
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+Forum categories each have their own visibility level, so content can be public, for team members
+only, or for the board only.
 
-### `npm test`
+### Public website
+- **Landing page** introducing the team.
+- **Team** (`/team`): the members, with the board shown separately.
+- **Events** (`/events`): upcoming and past events, filterable by year.
+- **Gallery** (`/galerie`): photo albums with title, date and location, linked to the team's Immich
+  photo server; team members get an upload link.
+- **Privacy policy** (`/Datenschutz`) and a consent banner for optional usage monitoring.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+### Accounts and login
+- Sign-up with e-mail verification; the board can turn sign-up off.
+- Login with username and password, or single sign-on via OIDC.
+- Password reset by e-mail.
+- Sessions use HttpOnly cookies with automatic refresh; an expired session prompts to log in again.
 
-### `npm run build`
+### Profile (`/Profil`)
+- Profile photo and background image.
+- Username, name and e-mail; an e-mail change is confirmed with a code sent to the new address.
+- Activity summary: forum posts and answers, events attended, mentor of, and whether this year's
+  member fee is paid.
+- **Notifications** per area (events, forum, gallery, and new sign-ups for the board), by e-mail
+  (with a daily digest) and/or a personal webhook. The webhook is signed with a secret that can be
+  tested and rotated.
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+### Forum (`/Forum`)
+- Categories → topics → posts → answers, with breadcrumbs.
+- Rich-text editor (Quill) with image upload; images get thumbnails and open in a lightbox.
+- Likes and dislikes on posts.
+- Polls in posts: single or multiple choice, a generator for date polls, voter lists, editing and
+  closing.
+- Read tracking: view counts, unread markers and the latest posts.
+- Special topics, which Vorstand or Admin create once each:
+  - **Teamkasse**: the team's finances instead of posts (see below).
+  - **Mitgliedsbeiträge**: one post per year with that year's member fee list (see below). Shown
+    with its own icon in the topic list.
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+### Events
+- Events with title, description, start and end, and location.
+- Each new event gets a discussion post in the forum.
+- RSVP: members and guests confirm attendance; the list shows team members who have not answered.
+- Events are synced to the team's shared calendar.
+- Every event has a packing list (see below).
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+### Inventory and packing lists (`/inventar`, team members)
+- **Inventory**: the team's equipment with stock, storage location, purchase price, date and place,
+  and the total value.
+- **Templates** (Vorlagen): standard packing lists that are added automatically to events of the
+  same name, with quantities per person.
+- **Material sets** (Materialsets): reusable groups of items that can be attached to any event.
+- **Event packing list** (`/events/:id/packliste`): what is needed, what is packed, and
+  *Mitbringsel*: what each member brings along.
 
-### `npm run eject`
+### Teamkasse (team finances)
+- Two accounts, bank and PayPal, with their balances and the total.
+- Bookings for income (member fees, donations), expenses and transfers between the accounts, with
+  payer or recipient; filterable by year and account.
+- Receipt images (photos or scans) attached to bookings.
+- Team members can read everything; Vorstand and Admin record, edit and delete bookings. Every booking
+  keeps who entered it and who last changed it.
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+### Member fees (Mitgliedsbeiträge)
+- Vorstand or Admin start a fee year with an amount and optional text, such as the bank details.
+  This creates the year's post in the Mitgliedsbeiträge topic.
+- The post shows the list of all members with their status: open, reported, rejected or paid.
+- Members report their own payment (account, date, note) and can take the report back.
+- The board approves a report, which books the fee in the Teamkasse and marks it paid on the
+  member's profile, or rejects it with a reason. The board can also mark a payment directly.
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+### Rules (`/Regeln`, team members)
+The team's rules: minimum age, team camouflage, play style and more.
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
+### User management (`/Admin/UserManagement`, Vorstand and Admin)
+- Search and edit users; change roles.
+- Activate, block or delete accounts.
+- Allow a user to create forum categories.
+- Mark this year's member fee as paid.
+- Turn public sign-up on or off.
 
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
+## Development
 
-## Learn More
+Requirements: [Bun](https://bun.sh) and a running backend.
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+```sh
+cp .env.example .env     # then fill in the values below
+bun install --frozen-lockfile
+bun run dev              # http://localhost:5173
+```
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+| Script | Does |
+| --- | --- |
+| `bun run dev` | Dev server with hot reload |
+| `bun run build` | Type check and production build into `dist/` |
+| `bun run preview` | Serve the production build |
+| `bun run typecheck` | Type check only |
 
-### Code Splitting
+### Configuration (`.env`)
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+| Variable | Purpose |
+| --- | --- |
+| `VITE_API_URL` | Backend URL, e.g. `http://localhost:8080` |
+| `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID`, `VITE_OIDC_REDIRECT_URI` | Single sign-on |
+| `VITE_IMMICH_PROXY_URL`, `VITE_IMMICH_KIOSK_URL` | Photo server for the gallery |
+| `VITE_OPENOBSERVE_*` | Optional usage monitoring (only after consent) |
 
-### Analyzing the Bundle Size
+## Deployment
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+The `Dockerfile` builds the app with Bun and serves it with nginx. The configuration values are
+baked in as placeholders at build time and replaced from environment variables when the container
+starts (`entrypoint.sh`), so one image works for every environment. The GitHub workflow
+`build-frontend.yml` builds the image for releases.

@@ -67,6 +67,8 @@ interface RoundView {
   pending: number;
   total: number;
   mine: MemberFee | null;
+  /** Why the viewer is not on the list (Frischling, or the year they became a member). */
+  exempt: string | null;
   members: MemberFee[];
 }
 
@@ -225,6 +227,9 @@ export default function FeeWidget({ postId }: { postId: number | string }) {
         </Stack>
 
         {/* The viewer's own fee */}
+        {!mine && round.exempt && (
+          <Alert severity="info" sx={{ mt: 2 }}>{round.exempt}</Alert>
+        )}
         {mine && (
           <Box sx={{ mt: 2 }}>
             {mine.status === 'PAID' && (

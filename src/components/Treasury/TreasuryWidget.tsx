@@ -27,6 +27,7 @@ import Skeleton from '@mui/material/Skeleton';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import AddCircleOutlineOutlinedIcon from '@mui/icons-material/AddCircleOutlineOutlined';
 import DeleteIcon from '@mui/icons-material/Delete';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
@@ -66,6 +67,9 @@ interface TreasuryEntry {
   recordedById: number | null;
   recordedByName: string;
   createdAt: number;
+  /** When and by whom it was last edited; null when it never was. */
+  updatedAt: number | null;
+  updatedByName: string | null;
   /** Receipts (Belege), oldest first. */
   receipts: Receipt[];
 }
@@ -155,7 +159,7 @@ interface TreasuryWidgetProps {
 /**
  * Team cash on the bank account and PayPal: balance per account and in total, income and
  * spending per year, and the bookings with who paid or received the money and who entered it.
- * Vorstand and Admin can add and delete bookings.
+ * Vorstand and Admin can add, edit and delete bookings.
  */
 const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
   const { auth, ready } = useAuth();
@@ -171,6 +175,7 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
   const [accountFilter, setAccountFilter] = useState<Account | 'all'>('all');
   const [showAll, setShowAll] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<TreasuryEntry | null>(null);
   const [toDelete, setToDelete] = useState<TreasuryEntry | null>(null);
   // Id only: the dialog shows the receipts of the freshly loaded ledger after each change.
   const [receiptsOf, setReceiptsOf] = useState<number | null>(null);
@@ -387,7 +392,8 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
                     <EntryRow
                       key={entry.id}
                       entry={entry}
-                      canDelete={ledger.canEdit}
+                      canEdit={ledger.canEdit}
+                      onEdit={() => setEditing(entry)}
                       onDelete={() => setToDelete(entry)}
                       onReceipts={() => setReceiptsOf(entry.id)}
                     />
@@ -406,8 +412,22 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
         </Collapse>
       </CardContent>
 
+      {editing && (
+        <EntryDialog
+          entry={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(entry) => {
+            setEditing(null);
+            if (year !== 'all') setYear(entry.date.slice(0, 4));
+            alerts.current?.showAlert('success', 'Buchung geändert');
+            load();
+          }}
+          recorder={auth.user ?? ''}
+        />
+      )}
+
       {adding && (
-        <AddEntryDialog
+        <EntryDialog
           onClose={() => setAdding(false)}
           onSaved={(entry, receiptErrors) => {
             setAdding(false);
@@ -454,9 +474,10 @@ const DIRECTION_STYLE: Record<Direction, { label: string; color: string; bg: str
 };
 
 /** One booking: date, what for, from → to, amount, and who entered it. */
-const EntryRow = ({ entry, canDelete, onDelete, onReceipts }: {
+const EntryRow = ({ entry, canEdit, onEdit, onDelete, onReceipts }: {
   entry: TreasuryEntry;
-  canDelete: boolean;
+  canEdit: boolean;
+  onEdit: () => void;
   onDelete: () => void;
   onReceipts: () => void;
 }) => {
@@ -497,6 +518,11 @@ const EntryRow = ({ entry, canDelete, onDelete, onReceipts }: {
         </Typography>
         <Typography variant="caption" color="text.secondary">
           Gebucht von {entry.recordedByName}
+          {entry.updatedByName && entry.updatedAt && (
+            <Tooltip title={new Date(entry.updatedAt).toLocaleString('de-DE')}>
+              <span> · geändert von {entry.updatedByName}</span>
+            </Tooltip>
+          )}
         </Typography>
       </Box>
       <Typography
@@ -504,14 +530,21 @@ const EntryRow = ({ entry, canDelete, onDelete, onReceipts }: {
       >
         {style.sign}{euro.format(entry.amount)}
       </Typography>
-      {canDelete && receiptCount === 0 && (
+      {canEdit && receiptCount === 0 && (
         <Tooltip title="Beleg hinzufügen">
           <IconButton size="small" onClick={onReceipts} aria-label="Beleg hinzufügen">
             <AddPhotoAlternateOutlinedIcon fontSize="small" />
           </IconButton>
         </Tooltip>
       )}
-      {canDelete && (
+      {canEdit && (
+        <Tooltip title="Buchung bearbeiten">
+          <IconButton size="small" onClick={onEdit} aria-label="Buchung bearbeiten">
+            <EditOutlinedIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      )}
+      {canEdit && (
         <Tooltip title="Buchung löschen">
           <IconButton size="small" onClick={onDelete} aria-label="Buchung löschen">
             <DeleteIcon fontSize="small" />
@@ -522,28 +555,40 @@ const EntryRow = ({ entry, canDelete, onDelete, onReceipts }: {
   );
 };
 
-interface AddEntryDialogProps {
+interface EntryDialogProps {
+  /** The booking to edit; without it the dialog adds a new one. */
+  entry?: TreasuryEntry;
   onClose: () => void;
   /** The booking was saved; `receiptErrors` lists receipts that could not be uploaded. */
   onSaved: (entry: TreasuryEntry, receiptErrors: string[]) => void;
-  /** Name of the logged-in Vorstand/Admin, shown as who enters the booking. */
+  /** Name of the logged-in Vorstand/Admin, shown as who enters or changes the booking. */
   recorder: string;
 }
 
-/** Form for a new booking. The payer or recipient is a member from the list or any typed name. */
-const AddEntryDialog = ({ onClose, onSaved, recorder }: AddEntryDialogProps) => {
-  const [direction, setDirection] = useState<Direction>('IN');
-  const [account, setAccount] = useState<Account>(lastAccount);
-  const [category, setCategory] = useState<Category>('MEMBER_FEE');
-  const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(todayIso());
-  const [description, setDescription] = useState(`Mitgliedsbeitrag ${new Date().getFullYear()}`);
-  const [descriptionTouched, setDescriptionTouched] = useState(false);
+/**
+ * Form for a new booking, or for changing one. The payer or recipient is a member from the list
+ * or any typed name.
+ */
+const EntryDialog = ({ entry, onClose, onSaved, recorder }: EntryDialogProps) => {
+  const editing = !!entry;
+  const [direction, setDirection] = useState<Direction>(entry?.direction ?? 'IN');
+  const [account, setAccount] = useState<Account>(entry?.account ?? lastAccount);
+  const [category, setCategory] = useState<Category>(entry?.category ?? 'MEMBER_FEE');
+  const [amount, setAmount] = useState(entry ? String(entry.amount).replace('.', ',') : '');
+  const [date, setDate] = useState(entry?.date ?? todayIso());
+  const [description, setDescription] = useState(entry?.description ?? `Mitgliedsbeitrag ${new Date().getFullYear()}`);
+  // A booking being edited keeps its own description and fee year unless changed by hand.
+  const [descriptionTouched, setDescriptionTouched] = useState(editing);
   // Year the member fee is for; follows the date until changed by hand.
-  const [feeYear, setFeeYear] = useState(String(new Date().getFullYear()));
-  const [feeYearTouched, setFeeYearTouched] = useState(false);
-  const [party, setParty] = useState<Member | string | null>(null);
-  const [partyText, setPartyText] = useState('');
+  const [feeYear, setFeeYear] = useState(String(entry?.feeYear ?? new Date().getFullYear()));
+  const [feeYearTouched, setFeeYearTouched] = useState(editing);
+  // The linked member stays linked even when no longer in the list (e.g. a former member).
+  const [party, setParty] = useState<Member | string | null>(() => {
+    if (!entry || entry.direction === 'TRANSFER') return null;
+    if (entry.partyUserId != null) return { id: entry.partyUserId, userName: entry.partyName ?? '', role: '' };
+    return entry.partyName;
+  });
+  const [partyText, setPartyText] = useState(entry?.partyName ?? '');
   const [members, setMembers] = useState<Member[]>([]);
   const [receipts, setReceipts] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
@@ -591,7 +636,7 @@ const AddEntryDialog = ({ onClose, onSaved, recorder }: AddEntryDialogProps) => 
 
     setSaving(true);
     try {
-      const res = await api.post<TreasuryEntry>('/treasury', {
+      const body = {
         direction,
         account,
         toAccount: transfer ? otherAccount(account) : null,
@@ -602,7 +647,13 @@ const AddEntryDialog = ({ onClose, onSaved, recorder }: AddEntryDialogProps) => 
         partyUserId: !transfer && typeof party === 'object' && party ? party.id : null,
         partyName: transfer ? null : partyName,
         feeYear: memberFee ? Number(feeYear) : null,
-      });
+      };
+      if (entry) {
+        const res = await api.put<TreasuryEntry>(`/treasury/${entry.id}`, body);
+        onSaved(res.data, []);
+        return;
+      }
+      const res = await api.post<TreasuryEntry>('/treasury', body);
       localStorage.setItem(ACCOUNT_KEY, account);
       // The booking stands on its own; receipts that fail are reported, not rolled back.
       const receiptErrors = receipts.length > 0 ? await uploadReceipts(res.data.id, receipts) : [];
@@ -616,7 +667,7 @@ const AddEntryDialog = ({ onClose, onSaved, recorder }: AddEntryDialogProps) => 
   return (
     <Dialog open onClose={saving ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle sx={{ fontWeight: 'bold', borderBottom: '1px solid rgba(255,255,255,0.08)', color: 'primary.main' }}>
-        Buchung hinzufügen
+        {editing ? 'Buchung bearbeiten' : 'Buchung hinzufügen'}
       </DialogTitle>
       <DialogContent sx={{ p: 3 }}>
         <Stack spacing={2.5} sx={{ mt: 1 }}>
@@ -771,11 +822,18 @@ const AddEntryDialog = ({ onClose, onSaved, recorder }: AddEntryDialogProps) => 
             </Alert>
           )}
 
-          <ReceiptPicker files={receipts} onChange={setReceipts} disabled={saving} />
+          {/* Receipts of an existing booking are managed from its row. */}
+          {!editing && <ReceiptPicker files={receipts} onChange={setReceipts} disabled={saving} />}
 
-          <Typography variant="body2" color="text.secondary">
-            Gebucht von: <strong>{recorder}</strong>
-          </Typography>
+          {entry ? (
+            <Typography variant="body2" color="text.secondary">
+              Gebucht von: <strong>{entry.recordedByName}</strong> · Wird geändert von: <strong>{recorder}</strong>
+            </Typography>
+          ) : (
+            <Typography variant="body2" color="text.secondary">
+              Gebucht von: <strong>{recorder}</strong>
+            </Typography>
+          )}
 
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>

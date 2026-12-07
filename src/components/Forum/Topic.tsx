@@ -7,6 +7,7 @@ import Grid from '@mui/material/Grid';
 import Box from '@mui/material/Box';
 import LibraryBooksIcon from '@mui/icons-material/LibraryBooks';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
+import WorkspacePremiumIcon from '@mui/icons-material/WorkspacePremium';
 import Tooltip from '@mui/material/Tooltip';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import TopicIcon from '@mui/icons-material/Topic';
@@ -161,6 +162,9 @@ export default function Topic(props: TopicProps) {
 
   // The Teamkasse topic shows the team cash and has no posts.
   const isTreasury = props.topic.specialType === 'TREASURY';
+  // The Mitgliedsbeiträge topic: normal posts, one per year with the fee list.
+  const isFees = props.topic.specialType === 'FEES';
+  const TopicKindIcon = isFees ? WorkspacePremiumIcon : LibraryBooksIcon;
 
   const topicChipsDesktop = [
     ...(isTreasury ? [] : [{ tooltip: "Beiträge", icon: <TopicIcon />, label: postCount }]),
@@ -190,7 +194,8 @@ export default function Topic(props: TopicProps) {
             {isTreasury ? (
               <AccountBalanceWalletIcon color="primary" fontSize="medium" sx={{ flexShrink: 0 }} />
             ) : (
-              <LibraryBooksIcon
+              <TopicKindIcon
+                titleAccess={isFees ? 'Mitgliedsbeiträge' : undefined}
                 color={allPostsViewed ? "disabled" : "primary"}
                 fontSize="medium"
                 sx={{ opacity: allPostsViewed ? 0.5 : 1, flexShrink: 0 }}

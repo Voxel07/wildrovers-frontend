@@ -41,6 +41,10 @@ export interface User {
   yearlyFeePaid?: boolean;
   yearlyFees?: Array<{ id?: number; feeYear: number }>;
   hasPaidCurrentYear?: boolean;
+  /** False for Frischlinge and for members in the year they became one; missing when not computed. */
+  feeDueCurrentYear?: boolean | null;
+  /** yyyy-MM-dd: when the account became Mitglied; the fee is first due the year after. */
+  memberSince?: string | null;
   paidYears?: number[];
   pendingEmail?: string | null;
   canCreateCategory?: boolean;
