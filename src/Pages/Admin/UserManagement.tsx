@@ -42,6 +42,43 @@ import HowToRegIcon from '@mui/icons-material/HowToReg';
 import ForumActivityOverview from '../../components/User/ForumActivityOverview';
 import type { User } from '../../types';
 
+/** "gerade eben", "vor 12 Min.", "vor 3 Std.", "gestern", "vor 5 Tagen", else the date. */
+function formatLastSeen(timestamp: number, now: number): string {
+  const minutes = Math.floor((now - timestamp) / 60_000);
+  if (minutes < 2) return 'gerade eben';
+  if (minutes < 60) return `vor ${minutes} Min.`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `vor ${hours} Std.`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'gestern';
+  if (days < 30) return `vor ${days} Tagen`;
+  return new Date(timestamp).toLocaleDateString('de-DE');
+}
+
+/** When the account was last active: a login, or an open tab renewing its session. */
+function LastSeen({ user, now }: { user: User; now: number }) {
+  const timestamp = user.lastSeen ?? user.lastLogin ?? null;
+  if (!timestamp) {
+    return <Typography variant="body2" color="text.secondary">nie</Typography>;
+  }
+  const recent = now - timestamp < 15 * 60_000;
+  const exact = new Date(timestamp).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+  return (
+    <Tooltip title={`${exact}${user.lastLogin ? ` · letzter Login ${new Date(user.lastLogin).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`}>
+      <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', whiteSpace: 'nowrap', cursor: 'help' }}>
+        <Box
+          component="span"
+          aria-hidden
+          sx={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, bgcolor: recent ? 'success.main' : 'transparent', border: recent ? 'none' : '1px solid rgba(255,255,255,0.3)' }}
+        />
+        <Typography variant="body2" color={recent ? 'success.main' : 'text.primary'}>
+          {recent ? 'online' : formatLastSeen(timestamp, now)}
+        </Typography>
+      </Stack>
+    </Tooltip>
+  );
+}
+
 interface UserPage {
   items: User[];
   total: number;
@@ -63,6 +100,8 @@ export default function UserManagement() {
   const [showForumActivity, setShowForumActivity] = useState(false);
   const [activityRevision, setActivityRevision] = useState(0);
   const userRequestId = useRef(0);
+  // Reference time for "zuletzt online", taken when the list arrives.
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
@@ -90,6 +129,7 @@ export default function UserManagement() {
       .then(({ data }) => {
         if (requestId !== userRequestId.current) return;
         setUsers(data.items);
+        setLoadedAt(Date.now());
         setAttendedEventTitles(data.attendedEventTitles);
         setTotalUsers(data.total);
         setPage(data.page);
@@ -337,6 +377,7 @@ export default function UserManagement() {
                     <TableCell sx={{ fontWeight: 'bold' }}>Name</TableCell>
                     <TableCell sx={{ fontWeight: 'bold' }}>E-Mail-Adresse</TableCell>
                     <TableCell sx={{ fontWeight: 'bold' }}>Rolle</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>Zuletzt online</TableCell>
                     <TableCell align="center" sx={{ fontWeight: 'bold' }}>Status (Aktiv)</TableCell>
                     <TableCell align="center" sx={{ fontWeight: 'bold' }}>Gesperrt</TableCell>
                     <TableCell align="center" sx={{ fontWeight: 'bold' }}>Beitrag bezahlt</TableCell>
@@ -377,6 +418,9 @@ export default function UserManagement() {
                         </Select>
                         </span>
                         </Tooltip>
+                      </TableCell>
+                      <TableCell>
+                        <LastSeen user={user} now={loadedAt} />
                       </TableCell>
                       <TableCell align="center">
                         <Switch
@@ -449,7 +493,7 @@ export default function UserManagement() {
                   ))}
                   {users.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={11} align="center" sx={{ py: 6 }}>
+                      <TableCell colSpan={12} align="center" sx={{ py: 6 }}>
                         <Typography color="text.secondary">Keine Benutzer gefunden.</Typography>
                       </TableCell>
                     </TableRow>

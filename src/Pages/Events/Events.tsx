@@ -1,4 +1,4 @@
-import { useState, useEffect, use, type ElementType } from 'react';
+import { useState, useEffect, useMemo, useRef, use, type ElementType } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import useAuth from '../../context/useAuth';
@@ -6,6 +6,7 @@ import api, { extractErrorMessage } from '../../helper/api';
 import { hasRequiredRole, isModerator } from '../../helper/converter';
 import EventFormDialog, { type EventFormValues } from '../../components/Events/EventFormDialog';
 import PackingSummary from '../../components/Events/PackingSummary';
+import { eventHasPassed, PAST_EVENT_HINT } from '../../helper/events';
 import type { AttendanceStatus, User, WrEvent } from '../../types';
 import type { SvgIconProps } from '@mui/material/SvgIcon';
 
@@ -108,6 +109,19 @@ export default function Events() {
   const [teamMembers, setTeamMembers] = useState<User[]>([]);
   const [eventYears, setEventYears] = useState<number[]>([]);
   const [eventRevision, setEventRevision] = useState(0);
+  // The list scrolls on its own; on load it centres the current event (see below).
+  const listRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef(new Map<number, HTMLElement>());
+  const centredYear = useRef<number | null>(null);
+  // The site footer stays visible below the page, so the window itself does not scroll.
+  const [footerHeight, setFooterHeight] = useState(() => document.querySelector('footer')?.offsetHeight ?? 0);
+  useEffect(() => {
+    const footer = document.querySelector('footer');
+    if (!footer) return;
+    const observer = new ResizeObserver(() => setFooterHeight(footer.offsetHeight));
+    observer.observe(footer);
+    return () => observer.disconnect();
+  }, []);
 
   const fetchEventYears = () => {
     api.get<number[]>('/event/years')
@@ -208,6 +222,7 @@ export default function Events() {
       })
       .catch(err => {
         console.error("Error setting attendance", err);
+        alertsManagerRef.current?.showAlert('error', extractErrorMessage(err) || 'Teilnahme konnte nicht gespeichert werden.');
       });
   };
 
@@ -280,15 +295,42 @@ export default function Events() {
 
   const participantEvent = participantDetails?.id === participantEventId ? participantDetails : null;
 
+  const sortedEvents = useMemo(
+    () => events
+      .filter(e => e.eventDate && new Date(e.eventDate).getFullYear() === selectedYear)
+      .sort((a, b) => new Date(a.eventDate).getTime() - new Date(b.eventDate).getTime()),
+    [events, selectedYear],
+  );
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  // The next upcoming event (today's included)
+  const nextEvent = sortedEvents.find(e => new Date(e.eventDate) >= today) ?? null;
+  // Centred on load: the next event, or the last one of a year that is over.
+  const focusEventId = (nextEvent ?? sortedEvents[sortedEvents.length - 1])?.id ?? null;
+
+  // Once per year shown (not after every RSVP): scroll the list so the current event sits in its middle.
+  useEffect(() => {
+    if (focusEventId === null || centredYear.current === selectedYear) return;
+    const list = listRef.current;
+    const item = itemRefs.current.get(focusEventId);
+    if (!list || !item) return;
+    centredYear.current = selectedYear;
+    const listBox = list.getBoundingClientRect();
+    const itemBox = item.getBoundingClientRect();
+    const top = list.scrollTop + itemBox.top - listBox.top - (list.clientHeight - itemBox.height) / 2;
+    list.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
+  }, [focusEventId, selectedYear]);
+
   return (
-    <Box sx={{ bgcolor: 'background.default', minHeight: '100vh', py: { xs: 4, md: 8 } }}>
-      <Container maxWidth="md">
-        <Typography variant="h3" color="primary" align="center" sx={{ fontWeight: 'bold', mb: 2 }}>
+    // Fills the window between the navbar (65px) and the footer; only the event list scrolls.
+    <Box sx={{ bgcolor: 'background.default', height: `calc(100dvh - 65px - ${footerHeight}px)`, minHeight: 420, display: 'flex', flexDirection: 'column', pt: { xs: 2, md: 4 } }}>
+      <Container maxWidth="md" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <Typography variant="h3" color="primary" align="center" sx={{ fontWeight: 'bold', mb: 2, fontSize: { xs: '2rem', md: '3rem' } }}>
           Anstehende Events
         </Typography>
 
         {isTeamMember ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 6 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3 }}>
             <Button
               variant="contained"
               color="primary"
@@ -300,7 +342,7 @@ export default function Events() {
             </Button>
           </Box>
         ) : (
-          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 6 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3 }}>
             <PermissionNotice
               icon={LockIcon}
               text={!isLoggedIn 
@@ -316,7 +358,7 @@ export default function Events() {
           const uniqueYears = eventYears;
           if (uniqueYears.length <= 1) return null;
           return (
-            <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'center', mb: 6, flexWrap: 'wrap', gap: 1 }}>
+            <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'center', mb: 3, flexWrap: 'wrap', gap: 1 }}>
               {uniqueYears.map(year => (
                 <Chip
                   key={year}
@@ -343,10 +385,11 @@ export default function Events() {
         })()}
 
         {/* Timeline representation */}
+        <Box
+          ref={listRef}
+          sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: 1, pb: 4, mx: -1 }}
+        >
         {(() => {
-          const filteredEvents = events.filter(e => e.eventDate && new Date(e.eventDate).getFullYear() === selectedYear);
-          const sortedEvents = [...filteredEvents].sort((a, b) => new Date(a.eventDate).getTime() - new Date(b.eventDate).getTime());
-
           if (sortedEvents.length === 0) {
             return (
               <Typography align="center" color="text.secondary" sx={{ fontStyle: 'italic', py: 4 }}>
@@ -355,19 +398,15 @@ export default function Events() {
             );
           }
 
-          const today = new Date();
-          today.setHours(0, 0, 0, 0);
-
-          // Find the next upcoming event
-          const upcomingEvents = sortedEvents.filter(e => new Date(e.eventDate) >= today);
-          const nextEvent = upcomingEvents.length > 0 ? upcomingEvents[0] : null;
-
           return (
             <Box sx={{ position: 'relative' }}>
               {sortedEvents.map((event, index) => {
                 const isCreator = event.creatorName === currentUsername;
                 const canModify = isTeamMember && (isCreator || canModerate);
                 const isFuture = new Date(event.eventDate) >= today;
+                // Over: members can no longer answer; Vorstand/Admin use "Teilnehmer".
+                const isPast = eventHasPassed(event);
+                const canRespond = isLoggedIn && !isPast;
                 const isNextEvent = nextEvent && nextEvent.id === event.id;
                 const daysToNext = isNextEvent ? Math.ceil((new Date(event.eventDate).getTime() - today.getTime()) / (1000 * 60 * 60 * 24)) : 0;
                 const { dateTextOnly, timeTextOnly } = parseEventDate(event.eventDate, event.eventEndDate);
@@ -409,8 +448,16 @@ export default function Events() {
                       </Grid>
                     )}
 
-                    {/* Main Event Row */}
-                    <Grid container spacing={2} sx={{ alignItems: 'stretch' }}>
+                    {/* Main Event Row (the part centred on load) */}
+                    <Grid
+                      container
+                      spacing={2}
+                      sx={{ alignItems: 'stretch' }}
+                      ref={(el: HTMLDivElement | null) => {
+                        if (el) itemRefs.current.set(event.id, el);
+                        else itemRefs.current.delete(event.id);
+                      }}
+                    >
                       {/* Left Column: Date & Time (desktop only) */}
                       <Grid size={{ xs: 3.5, sm: 2.5 }} sx={{ display: { xs: 'none', sm: 'flex' }, flexDirection: 'column', alignItems: 'flex-end', justifyContent: 'center', pr: { xs: 1, sm: 2 } }}>
                         <Typography variant="body1" sx={{ fontWeight: 'bold', color: isFuture ? 'primary.main' : 'text.disabled', textAlign: 'right', fontSize: { xs: '0.85rem', sm: '1rem' } }}>
@@ -546,15 +593,19 @@ export default function Events() {
                             {/* Attendance chips – also act as buttons when logged in */}
                             <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
                               {ATTENDANCE_OPTIONS.map(({ status, label, color }) => (
-                                <Chip
-                                  key={status}
-                                  label={`${label}: ${event.attendanceCounts?.[status] ?? 0}`}
-                                  color={color}
-                                  size="small"
-                                  variant={event.myAttendanceStatus === status ? 'filled' : 'outlined'}
-                                  onClick={isLoggedIn ? () => handleAttendance(event.id, status) : undefined}
-                                />
+                                <Tooltip key={status} title={isLoggedIn && isPast ? PAST_EVENT_HINT : ''}>
+                                  <Chip
+                                    label={`${label}: ${event.attendanceCounts?.[status] ?? 0}`}
+                                    color={color}
+                                    size="small"
+                                    variant={event.myAttendanceStatus === status ? 'filled' : 'outlined'}
+                                    onClick={canRespond ? () => handleAttendance(event.id, status) : undefined}
+                                  />
+                                </Tooltip>
                               ))}
+                              {isLoggedIn && isPast && (
+                                <LockIcon titleAccess={PAST_EVENT_HINT} sx={{ fontSize: '1rem', color: 'text.disabled' }} />
+                              )}
 
                               {isTeamMember && (
                                 <Button
@@ -578,6 +629,7 @@ export default function Events() {
             </Box>
           );
         })()}
+        </Box>
 
         {/* 3-dot menu for edit/delete */}
         <Menu

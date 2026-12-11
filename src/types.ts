@@ -27,6 +27,8 @@ export interface User {
   isActive?: boolean;
   active?: boolean;
   lastLogin?: number | null;
+  /** Last login or session refresh (epoch ms); shown as "zuletzt online". */
+  lastSeen?: number | null;
   lastLoginIp?: string | null;
   lastLoginCountry?: string | null;
   regDate?: number | null;
@@ -64,6 +66,14 @@ export interface User {
 export interface UserWithStats extends User {
   /** Attended events per year, e.g. { "2025": 4, "2026": 2 } */
   eventsAttendedByYear?: Record<string, number>;
+  /** Attended events, newest first; date is the ISO day, e.g. "2026-05-01". */
+  attendedEvents?: AttendedEvent[];
+}
+
+export interface AttendedEvent {
+  id: number;
+  title: string;
+  date: string;
 }
 
 export interface ForumCategory {

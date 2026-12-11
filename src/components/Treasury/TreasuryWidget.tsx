@@ -198,6 +198,12 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
     load();
   }, [ready, isTeam, auth.userId, load]);
 
+  // Opening the Teamkasse topic marks its bookings as seen (the forum shows it as read again).
+  useEffect(() => {
+    if (!standalone || !ready || !isTeam) return;
+    api.post('/treasury/seen').catch(() => { /* only the read marker; nothing to show */ });
+  }, [standalone, ready, isTeam, auth.userId]);
+
   const toggleOpen = () => {
     if (standalone) return;
     setOpen((prev) => {

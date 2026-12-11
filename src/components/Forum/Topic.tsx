@@ -192,7 +192,13 @@ export default function Topic(props: TopicProps) {
         <Grid size={{ xs: 12, sm: 6, md: 5, lg: 6 }} onClick={redirectToTopic} sx={{ cursor: 'pointer', pl: { xs: 1, sm: 0 } }}>
           <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
             {isTreasury ? (
-              <AccountBalanceWalletIcon color="primary" fontSize="medium" sx={{ flexShrink: 0 }} />
+              // Unread while bookings changed since the reader last opened the Teamkasse.
+              <AccountBalanceWalletIcon
+                titleAccess={allPostsViewed ? 'Teamkasse' : 'Teamkasse – neue Änderungen'}
+                color={allPostsViewed ? "disabled" : "primary"}
+                fontSize="medium"
+                sx={{ opacity: allPostsViewed ? 0.5 : 1, flexShrink: 0 }}
+              />
             ) : (
               <TopicKindIcon
                 titleAccess={isFees ? 'Mitgliedsbeiträge' : undefined}
@@ -218,8 +224,11 @@ export default function Topic(props: TopicProps) {
 
         <Grid size={{ xs: 12, sm: 3, md: 4, lg: 3 }} sx={{ display: { xs: 'none', sm: 'block' } }}>
           {isTreasury ? (
-            <Typography variant="caption" color="text.secondary">
-              Teamkasse (Bankkonto und PayPal)
+            <Typography
+              variant="caption"
+              sx={allPostsViewed ? { color: 'text.secondary' } : { color: 'primary.main', fontWeight: 'bold' }}
+            >
+              {allPostsViewed ? 'Teamkasse (Bankkonto und PayPal)' : 'Neue Änderungen in der Teamkasse'}
             </Typography>
           ) : (postCount ?? 0) > 0 && post ? lastEntry() : (
             <Typography variant="caption" color="text.secondary">

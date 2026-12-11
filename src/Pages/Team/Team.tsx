@@ -28,7 +28,7 @@ interface TeamMember extends User {
 type RoleGroup = 'vorstand' | 'mitglied' | 'frischling';
 
 const roles: Record<RoleGroup, string> = {
-  vorstand: "Vorstand & Leitung",
+  vorstand: "Vorstand",
   mitglied: "Aktive Mitglieder",
   frischling: "Frischlinge"
 };
@@ -109,7 +109,7 @@ export default function Team() {
           Das Team
         </Typography>
         <Typography variant="subtitle1" color="text.secondary" align="center" sx={{ mb: 8, maxWidth: 800, mx: 'auto' }}>
-          Die Wild Rovers Württemberg sind ein engagiertes Airsoft-Team aus dem Großraum Stuttgart.
+          Hier findest du alle Mitglieder unseres Teams.
         </Typography>
 
         {(Object.entries(roles) as Array<[RoleGroup, string]>).map(([roleKey, roleTitle]) => {

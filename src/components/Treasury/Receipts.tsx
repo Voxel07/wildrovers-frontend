@@ -74,6 +74,45 @@ async function prepareReceipt(file: File): Promise<File> {
   }
 }
 
+/**
+ * Image files from a paste event (Ctrl+V of a screenshot or a copied image). Pasted images carry
+ * generic names such as "image.png"; they get a name with the time so several stay apart.
+ */
+function pastedImages(event: ClipboardEvent): File[] {
+  const items = Array.from(event.clipboardData?.items ?? []);
+  const stamp = Date.now();
+  return items
+    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => file !== null)
+    .map((file, index) => {
+      const extension = file.type.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
+      return new File([file], `beleg-${stamp}-${index + 1}.${extension}`, { type: file.type });
+    });
+}
+
+/**
+ * Calls {@code onImages} with images pasted anywhere on the page while {@code enabled}. Pastes
+ * without an image (e.g. text into a form field) are left alone.
+ */
+function usePasteImages(enabled: boolean, onImages: (files: File[]) => void) {
+  const handler = useRef(onImages);
+  useEffect(() => {
+    handler.current = onImages;
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    const onPaste = (event: ClipboardEvent) => {
+      const files = pastedImages(event);
+      if (files.length === 0) return;
+      event.preventDefault();
+      handler.current(files);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [enabled]);
+}
+
 /** Uploads one receipt to a booking. */
 async function uploadReceipt(entryId: number, file: File): Promise<Receipt> {
   const prepared = await prepareReceipt(file);
@@ -143,7 +182,7 @@ function ReceiptImage({ receipt, full = false }: { receipt: Receipt; full?: bool
       alt={`Beleg vom ${new Date(receipt.createdAt).toLocaleDateString('de-DE')}`}
       sx={full
         ? { display: 'block', maxWidth: '100%', maxHeight: '75vh', mx: 'auto', objectFit: 'contain' }
-        : { display: 'block', width: '100%', height: '100%', objectFit: 'cover' }}
+        : { display: 'block', width: '100%', height: '100%', objectFit: 'contain' }}
     />
   );
 }
@@ -181,9 +220,13 @@ export function ReceiptsDialog({ entryId, title, receipts, canEdit, onClose, onC
   const input = useRef<HTMLInputElement>(null);
   const room = MAX_RECEIPTS - receipts.length;
 
-  const pick = async (event: ChangeEvent<HTMLInputElement>) => {
+  const pick = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
     event.target.value = '';
+    void add(files);
+  };
+
+  const add = async (files: File[]) => {
     if (files.length === 0) return;
     setError(null);
     if (files.length > room) {
@@ -196,6 +239,9 @@ export function ReceiptsDialog({ entryId, title, receipts, canEdit, onClose, onC
     if (errors.length > 0) setError(errors.join('\n'));
     if (errors.length < files.length) onChanged();
   };
+
+  // Ctrl+V pastes a screenshot or copied image as a new receipt.
+  usePasteImages(canEdit && !busy && !viewing && !toDelete, (files) => void add(files));
 
   const remove = async () => {
     const receipt = toDelete;
@@ -215,7 +261,7 @@ export function ReceiptsDialog({ entryId, title, receipts, canEdit, onClose, onC
   };
 
   return (
-    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth={viewing ? 'lg' : 'sm'}>
+    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth={viewing || receipts.length > 0 ? 'lg' : 'sm'}>
       <DialogTitle sx={{ fontWeight: 'bold', borderBottom: '1px solid rgba(255,255,255,0.08)', color: 'primary.main', overflowWrap: 'anywhere' }}>
         Belege · {title}
       </DialogTitle>
@@ -232,7 +278,8 @@ export function ReceiptsDialog({ entryId, title, receipts, canEdit, onClose, onC
             {receipts.length === 0 ? (
               <Typography color="text.secondary">Zu dieser Buchung gibt es noch keinen Beleg.</Typography>
             ) : (
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 1.5 }}>
+              // As large as the dialog allows: one receipt takes the full width, several share it.
+              <Box sx={{ display: 'grid', gridTemplateColumns: receipts.length === 1 ? '1fr' : 'repeat(auto-fit, minmax(260px, 1fr))', gap: 1.5, alignItems: 'start' }}>
                 {receipts.map((receipt) => (
                   <Box key={receipt.id} sx={{ position: 'relative' }}>
                     <Box
@@ -241,7 +288,9 @@ export function ReceiptsDialog({ entryId, title, receipts, canEdit, onClose, onC
                       onClick={() => setViewing(receipt)}
                       aria-label="Beleg groß anzeigen"
                       sx={{
-                        display: 'block', width: '100%', aspectRatio: '3 / 4', p: 0, overflow: 'hidden', cursor: 'zoom-in',
+                        display: 'block', width: '100%', p: 0, overflow: 'hidden', cursor: 'zoom-in',
+                        aspectRatio: receipt.width > 0 && receipt.height > 0 ? `${receipt.width} / ${receipt.height}` : '3 / 4',
+                        maxHeight: receipts.length === 1 ? '65vh' : 480,
                         border: '1px solid rgba(255,255,255,0.12)', borderRadius: 1, bgcolor: 'background.default',
                       }}
                     >
@@ -266,7 +315,7 @@ export function ReceiptsDialog({ entryId, title, receipts, canEdit, onClose, onC
             )}
             {canEdit && (
               <Typography variant="caption" color="text.secondary">
-                Fotos oder Scans (JPEG, PNG, WebP …), höchstens {MAX_RECEIPTS} Belege pro Buchung.
+                Fotos oder Scans (JPEG, PNG, WebP …) auswählen oder mit Strg+V einfügen, höchstens {MAX_RECEIPTS} Belege pro Buchung.
               </Typography>
             )}
           </Stack>
@@ -289,7 +338,7 @@ export function ReceiptsDialog({ entryId, title, receipts, canEdit, onClose, onC
         ) : (
           canEdit && (
             <>
-              <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => void pick(e)} />
+              <input ref={input} type="file" accept="image/*" multiple hidden onChange={pick} />
               <Button
                 variant="outlined"
                 startIcon={busy ? <CircularProgress size={16} /> : <AddPhotoAlternateOutlinedIcon />}
@@ -350,6 +399,9 @@ export function ReceiptPicker({ files, onChange, disabled }: { files: File[]; on
     onChange([...files, ...picked].slice(0, MAX_RECEIPTS));
   };
 
+  // Ctrl+V in the booking form adds a screenshot or copied image as a receipt.
+  usePasteImages(!disabled && files.length < MAX_RECEIPTS, (pasted) => onChange([...files, ...pasted].slice(0, MAX_RECEIPTS)));
+
   return (
     <Stack spacing={1}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
@@ -364,7 +416,7 @@ export function ReceiptPicker({ files, onChange, disabled }: { files: File[]; on
           Beleg hinzufügen
         </Button>
         <Typography variant="caption" color="text.secondary">
-          Optional: Foto oder Scan des Kassenbons bzw. der Rechnung
+          Optional: Foto oder Scan des Kassenbons bzw. der Rechnung – auch mit Strg+V
         </Typography>
       </Stack>
       {previews.length > 0 && (

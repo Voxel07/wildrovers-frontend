@@ -47,6 +47,7 @@ import FeeWidget from '../../components/Fees/FeeWidget';
 import PollOptionsEditor from '../../components/Forum/PollOptionsEditor';
 import ForumContent from '../../components/Forum/ForumContent';
 import PackingSummary from '../../components/Events/PackingSummary';
+import { eventHasPassed, PAST_EVENT_HINT } from '../../helper/events';
 import { createEmptyPoll, toPollPayload, validatePoll } from '../../helper/pollForm';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import useAuth from '../../context/useAuth';
@@ -441,6 +442,9 @@ export default function Forum_Post() {
       {associatedEvents.map(associatedEvent => {
         const eventVisible = !hiddenEvents.includes(associatedEvent.id);
         const userStatus = associatedEvent.attendances?.find(a => a.userName === auth.user)?.status;
+        // Over: members can no longer answer; Vorstand/Admin change participants on the events page.
+        const eventPassed = eventHasPassed(associatedEvent);
+        const canRespond = isLoggedIn && !eventPassed;
         return (
         <Card key={associatedEvent.id} id={`event-${associatedEvent.id}`} sx={{ mb: 4, scrollMarginTop: 80, border: '1px solid rgba(255, 255, 255, 0.08)', bgcolor: 'rgba(255, 255, 255, 0.02)', borderRadius: 2 }}>
           <CardContent sx={{ py: eventVisible ? 3 : 1.5, px: 3 }}>
@@ -495,11 +499,17 @@ export default function Forum_Post() {
               {associatedEvent.reusesForumPost && associatedEvent.description && <ForumContent html={associatedEvent.description} />}
               {isTeamMember && <PackingSummary event={associatedEvent} />}
 
+              {isLoggedIn && eventPassed && (
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2, fontStyle: 'italic' }}>
+                  {PAST_EVENT_HINT}
+                </Typography>
+              )}
+
               <Grid container spacing={2} sx={{ mt: 2.5 }}>
                 {/* YES / Zusagen */}
                 <Grid size={{ xs: 12, sm: 3 }}>
                   <Box
-                    onClick={isLoggedIn ? () => handleAttendance(associatedEvent, 'YES') : undefined}
+                    onClick={canRespond ? () => handleAttendance(associatedEvent, 'YES') : undefined}
                     sx={{
                       p: 2,
                       borderRadius: 2,
@@ -507,9 +517,9 @@ export default function Forum_Post() {
                       border: '2px solid',
                       borderColor: userStatus === 'YES' ? 'rgba(76, 175, 80, 0.5)' : 'rgba(76, 175, 80, 0.12)',
                       height: '100%',
-                      cursor: isLoggedIn ? 'pointer' : 'default',
+                      cursor: canRespond ? 'pointer' : 'default',
                       transition: 'all 0.2s ease-in-out',
-                      '&:hover': isLoggedIn ? {
+                      '&:hover': canRespond ? {
                         bgcolor: userStatus === 'YES' ? 'rgba(76, 175, 80, 0.18)' : 'rgba(76, 175, 80, 0.08)',
                         borderColor: 'rgba(76, 175, 80, 0.35)',
                         transform: 'translateY(-2px)'
@@ -530,7 +540,7 @@ export default function Forum_Post() {
                 {/* NO / Absagen */}
                 <Grid size={{ xs: 12, sm: 3 }}>
                   <Box
-                    onClick={isLoggedIn ? () => handleAttendance(associatedEvent, 'NO') : undefined}
+                    onClick={canRespond ? () => handleAttendance(associatedEvent, 'NO') : undefined}
                     sx={{
                       p: 2,
                       borderRadius: 2,
@@ -538,9 +548,9 @@ export default function Forum_Post() {
                       border: '2px solid',
                       borderColor: userStatus === 'NO' ? 'rgba(244, 67, 54, 0.5)' : 'rgba(244, 67, 54, 0.12)',
                       height: '100%',
-                      cursor: isLoggedIn ? 'pointer' : 'default',
+                      cursor: canRespond ? 'pointer' : 'default',
                       transition: 'all 0.2s ease-in-out',
-                      '&:hover': isLoggedIn ? {
+                      '&:hover': canRespond ? {
                         bgcolor: userStatus === 'NO' ? 'rgba(244, 67, 54, 0.18)' : 'rgba(244, 67, 54, 0.08)',
                         borderColor: 'rgba(244, 67, 54, 0.35)',
                         transform: 'translateY(-2px)'
@@ -561,7 +571,7 @@ export default function Forum_Post() {
                 {/* MAYBE / Vielleicht */}
                 <Grid size={{ xs: 12, sm: 3 }}>
                   <Box
-                    onClick={isLoggedIn ? () => handleAttendance(associatedEvent, 'MAYBE') : undefined}
+                    onClick={canRespond ? () => handleAttendance(associatedEvent, 'MAYBE') : undefined}
                     sx={{
                       p: 2,
                       borderRadius: 2,
@@ -569,9 +579,9 @@ export default function Forum_Post() {
                       border: '2px solid',
                       borderColor: userStatus === 'MAYBE' ? 'rgba(255, 152, 0, 0.5)' : 'rgba(255, 152, 0, 0.12)',
                       height: '100%',
-                      cursor: isLoggedIn ? 'pointer' : 'default',
+                      cursor: canRespond ? 'pointer' : 'default',
                       transition: 'all 0.2s ease-in-out',
-                      '&:hover': isLoggedIn ? {
+                      '&:hover': canRespond ? {
                         bgcolor: userStatus === 'MAYBE' ? 'rgba(255, 152, 0, 0.18)' : 'rgba(255, 152, 0, 0.08)',
                         borderColor: 'rgba(255, 152, 0, 0.35)',
                         transform: 'translateY(-2px)'
