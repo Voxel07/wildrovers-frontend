@@ -3,6 +3,20 @@
 All notable changes to the Wild Rovers frontend. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+- Events page: the window keeps a fixed height and the whole area between navbar and footer
+  scrolls, header included, so the list can be scrolled anywhere on the page. The header spacing
+  is back to how it was before 0.3.8.
+- Events page: on load, the next event glides smoothly into the middle of the page.
+- Events page: the packing list moved into the icon row next to the forum link, as a suitcase
+  icon whose tooltip shows how much is packed. The packing progress is now drawn as the card's
+  outline, filling clockwise (green when everything is packed). Team members only, and only for
+  events that are not over.
+- Profile: "Besuchte Events" shows one row per year (like "Forum-Aktivität"); a row opens a dialog
+  listing that year's events with weekday and date, with chips to switch years.
+
 ## [0.3.8] 11.12.2026
 
 Needs the matching backend (see its CHANGELOG): it relies on the new `/treasury/seen` endpoint and

@@ -13,7 +13,7 @@
   "dependencies": {
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
-    "@hookform/resolvers": "^7.0.10",
+    "@hookform/resolvers": "^7.0.13",
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
     "@openobserve/browser-logs": "^0.4.3",
@@ -23,19 +23,19 @@
     "dompurify": "^3.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-hook-form": "^7.92.0",
+    "react-hook-form": "^7.93.0",
     "react-parallax-tilt": "^1.7.365",
     "react-quill-new": "^3.8.3",
     "react-router-dom": "^7.18.7",
     "yup": "^1.7.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "eslint-plugin-react-hooks": "^7.1.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   }
 }

@@ -1,11 +1,11 @@
 import { useState, useEffect, useMemo, useRef, use, type ElementType } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import useAuth from '../../context/useAuth';
 import api, { extractErrorMessage } from '../../helper/api';
 import { hasRequiredRole, isModerator } from '../../helper/converter';
 import EventFormDialog, { type EventFormValues } from '../../components/Events/EventFormDialog';
-import PackingSummary from '../../components/Events/PackingSummary';
+import PackingProgressBorder from '../../components/Events/PackingProgressBorder';
 import { eventHasPassed, PAST_EVENT_HINT } from '../../helper/events';
 import type { AttendanceStatus, User, WrEvent } from '../../types';
 import type { SvgIconProps } from '@mui/material/SvgIcon';
@@ -40,6 +40,7 @@ import AddBoxIcon from '@mui/icons-material/AddBox';
 import WarningIcon from '@mui/icons-material/Warning';
 import LockIcon from '@mui/icons-material/Lock';
 import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
+import LuggageIcon from '@mui/icons-material/Luggage';
 
 const ATTENDANCE_OPTIONS = [
   { status: 'YES', label: 'Zusagen', color: 'success' },
@@ -109,7 +110,7 @@ export default function Events() {
   const [teamMembers, setTeamMembers] = useState<User[]>([]);
   const [eventYears, setEventYears] = useState<number[]>([]);
   const [eventRevision, setEventRevision] = useState(0);
-  // The list scrolls on its own; on load it centres the current event (see below).
+  // The page area scrolls on its own; on load it centres the current event (see below).
   const listRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef(new Map<number, HTMLElement>());
   const centredYear = useRef<number | null>(null);
@@ -308,29 +309,40 @@ export default function Events() {
   // Centred on load: the next event, or the last one of a year that is over.
   const focusEventId = (nextEvent ?? sortedEvents[sortedEvents.length - 1])?.id ?? null;
 
-  // Once per year shown (not after every RSVP): scroll the list so the current event sits in its middle.
+  // Once per year shown (not after every RSVP): glide the page so the current event sits in its middle.
   useEffect(() => {
     if (focusEventId === null || centredYear.current === selectedYear) return;
-    const list = listRef.current;
-    const item = itemRefs.current.get(focusEventId);
-    if (!list || !item) return;
+    if (!listRef.current || !itemRefs.current.has(focusEventId)) return;
     centredYear.current = selectedYear;
-    const listBox = list.getBoundingClientRect();
-    const itemBox = item.getBoundingClientRect();
-    const top = list.scrollTop + itemBox.top - listBox.top - (list.clientHeight - itemBox.height) / 2;
-    list.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
+    // Two frames: the cards are laid out and painted before the distance is measured.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const page = listRef.current;
+        const item = itemRefs.current.get(focusEventId);
+        if (!page || !item) return;
+        const pageBox = page.getBoundingClientRect();
+        const itemBox = item.getBoundingClientRect();
+        const top = page.scrollTop + itemBox.top - pageBox.top - (page.clientHeight - itemBox.height) / 2;
+        page.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [focusEventId, selectedYear]);
 
   return (
-    // Fills the window between the navbar (65px) and the footer; only the event list scrolls.
-    <Box sx={{ bgcolor: 'background.default', height: `calc(100dvh - 65px - ${footerHeight}px)`, minHeight: 420, display: 'flex', flexDirection: 'column', pt: { xs: 2, md: 4 } }}>
-      <Container maxWidth="md" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-        <Typography variant="h3" color="primary" align="center" sx={{ fontWeight: 'bold', mb: 2, fontSize: { xs: '2rem', md: '3rem' } }}>
+    // Fixed height between the navbar (65px) and the footer: the window does not scroll, this
+    // whole area does (header included), so the wheel works anywhere on the page.
+    <Box
+      ref={listRef}
+      sx={{ bgcolor: 'background.default', height: `calc(100dvh - 65px - ${footerHeight}px)`, minHeight: 420, overflowY: 'auto', overscrollBehavior: 'contain' }}
+    >
+      <Container maxWidth="md" sx={{ py: { xs: 4, md: 8 } }}>
+        <Typography variant="h3" color="primary" align="center" sx={{ fontWeight: 'bold', mb: 2 }}>
           Anstehende Events
         </Typography>
 
         {isTeamMember ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 6 }}>
             <Button
               variant="contained"
               color="primary"
@@ -342,7 +354,7 @@ export default function Events() {
             </Button>
           </Box>
         ) : (
-          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 6 }}>
             <PermissionNotice
               icon={LockIcon}
               text={!isLoggedIn 
@@ -358,7 +370,7 @@ export default function Events() {
           const uniqueYears = eventYears;
           if (uniqueYears.length <= 1) return null;
           return (
-            <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'center', mb: 3, flexWrap: 'wrap', gap: 1 }}>
+            <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'center', mb: 6, flexWrap: 'wrap', gap: 1 }}>
               {uniqueYears.map(year => (
                 <Chip
                   key={year}
@@ -385,10 +397,7 @@ export default function Events() {
         })()}
 
         {/* Timeline representation */}
-        <Box
-          ref={listRef}
-          sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: 1, pb: 4, mx: -1 }}
-        >
+        <Box>
         {(() => {
           if (sortedEvents.length === 0) {
             return (
@@ -407,6 +416,12 @@ export default function Events() {
                 // Over: members can no longer answer; Vorstand/Admin use "Teilnehmer".
                 const isPast = eventHasPassed(event);
                 const canRespond = isLoggedIn && !isPast;
+                // Packing lists are for the team (the backend allows Frischling and up).
+                const packing = event.packingProgress;
+                const showPackingBorder = isTeamMember && !isPast && !!packing && packing.sharedRequired > 0;
+                const packingHint = packing && packing.sharedRequired > 0
+                  ? `Packliste · ${packing.sharedPacked} von ${packing.sharedRequired} gemeinsamen Teilen gepackt`
+                  : 'Packliste';
                 const isNextEvent = nextEvent && nextEvent.id === event.id;
                 const daysToNext = isNextEvent ? Math.ceil((new Date(event.eventDate).getTime() - today.getTime()) / (1000 * 60 * 60 * 24)) : 0;
                 const { dateTextOnly, timeTextOnly } = parseEventDate(event.eventDate, event.eventEndDate);
@@ -513,6 +528,8 @@ export default function Events() {
 
                       {/* Right Column: Card */}
                       <Grid size={{ xs: 12, sm: 8.5 }} sx={{ display: 'flex' }}>
+                        {/* The wrapper moves on hover, so the packing outline moves with the card. */}
+                        <Box sx={{ position: 'relative', display: 'flex', width: '100%', transition: 'transform 0.3s ease', '&:hover': { transform: 'translateX(4px)' } }}>
                         <Card sx={{
                           border: '1px solid rgba(255, 255, 255, 0.08)',
                           bgcolor: isFuture ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.005)',
@@ -521,8 +538,7 @@ export default function Events() {
                           opacity: isFuture ? 1 : 0.55,
                           filter: isFuture ? 'none' : 'grayscale(0.9)',
                           '&:hover': {
-                            borderColor: isFuture ? 'primary.main' : 'rgba(255,255,255,0.15)',
-                            transform: 'translateX(4px)'
+                            borderColor: isFuture ? 'primary.main' : 'rgba(255,255,255,0.15)'
                           }
                         }}>
                           <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
@@ -573,6 +589,19 @@ export default function Events() {
                                     </IconButton>
                                   </Tooltip>
                                 )}
+                                {isTeamMember && (
+                                  <Tooltip title={packingHint}>
+                                    <IconButton
+                                      color="secondary"
+                                      size="small"
+                                      component={Link}
+                                      to={`/events/${event.id}/packliste`}
+                                      aria-label={packingHint}
+                                    >
+                                      <LuggageIcon fontSize="medium" />
+                                    </IconButton>
+                                  </Tooltip>
+                                )}
                                 {canModify && (
                                   <IconButton aria-label="Weitere Aktionen"
                                     size="small"
@@ -587,8 +616,6 @@ export default function Events() {
                             <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7, whiteSpace: 'pre-wrap', mb: 2 }}>
                               {event.description}
                             </Typography>
-
-                            {isTeamMember && <PackingSummary event={event} />}
 
                             {/* Attendance chips – also act as buttons when logged in */}
                             <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
@@ -621,6 +648,10 @@ export default function Events() {
                             </Box>
                           </CardContent>
                         </Card>
+                        {showPackingBorder && packing && (
+                          <PackingProgressBorder packed={packing.sharedPacked} required={packing.sharedRequired} />
+                        )}
+                        </Box>
                       </Grid>
                     </Grid>
                   </Box>

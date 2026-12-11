@@ -1,62 +1,86 @@
 
 import { useMemo, useState } from 'react';
-import { Card, CardContent, Typography, Box, Stack, Divider, Table, TableBody, TableCell, TableRow, ButtonBase, Collapse } from '@mui/material';
+import {
+  Card, CardContent, Typography, Box, Stack, Divider, Table, TableBody, TableCell, TableRow,
+  Dialog, DialogTitle, DialogContent, DialogActions, Button, Chip, List, ListItem, ListItemText,
+} from '@mui/material';
 import WorkspacePremiumIcon from '@mui/icons-material/WorkspacePremium';
 import ForumIcon from '@mui/icons-material/Forum';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import type { AttendedEvent, UserWithStats } from '../../types';
 
+/** "Fr., 12.12.2026" from an ISO day; the noon time keeps the weekday right in every time zone. */
 const formatDay = (isoDay: string) => {
-  const [y, m, d] = isoDay.split('-');
-  return d && m && y ? `${d}.${m}.${y}` : isoDay;
+  const date = new Date(`${isoDay}T12:00:00`);
+  return Number.isNaN(date.getTime())
+    ? isoDay
+    : date.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 };
 
-/** One year of attended events: the count, and the events when opened. */
-function AttendedYear({ year, count, events, defaultOpen }: { year: number; count: number; events: AttendedEvent[]; defaultOpen: boolean }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const hasList = events.length > 0;
+/** The attended events of one year, with chips to switch to the other years. */
+function AttendedEventsDialog({ years, year, onYear, events, onClose }: {
+  years: number[];
+  year: number | null;
+  onYear: (year: number) => void;
+  events: AttendedEvent[];
+  onClose: () => void;
+}) {
   return (
-    <Box>
-      <ButtonBase
-        onClick={() => setOpen((v) => !v)}
-        disabled={!hasList}
-        aria-expanded={hasList ? open : undefined}
-        sx={{ display: 'flex', alignItems: 'center', gap: 0.5, borderRadius: 1, px: 0.5, py: 0.25, textAlign: 'left' }}
-      >
-        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.78rem' }}>
-          {year}: <strong>{count}</strong> Event{count === 1 ? '' : 's'} besucht
-        </Typography>
-        {hasList && (
-          <ExpandMoreIcon
-            fontSize="small"
-            sx={{ color: 'text.secondary', transition: 'transform 0.2s', transform: open ? 'rotate(180deg)' : 'none' }}
-          />
-        )}
-      </ButtonBase>
-      {hasList && (
-        <Collapse in={open} unmountOnExit>
-          <Stack component="ul" spacing={0.5} sx={{ listStyle: 'none', m: 0, mt: 0.5, mb: 1, pl: 1.5, borderLeft: '2px solid rgba(255,255,255,0.08)' }}>
-            {events.map((event) => (
-              <Box component="li" key={event.id} sx={{ display: 'flex', gap: 1.5, alignItems: 'baseline' }}>
-                <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                  {formatDay(event.date)}
-                </Typography>
-                <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                  {event.title}
-                </Typography>
-              </Box>
+    <Dialog open={year !== null} onClose={onClose} fullWidth maxWidth="xs" scroll="paper">
+      <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+        Besuchte Events {year}
+      </DialogTitle>
+      <DialogContent sx={{ px: 0, py: 0 }}>
+        {years.length > 1 && (
+          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, px: 3, pt: 2 }}>
+            {years.map((y) => (
+              <Chip
+                key={y}
+                label={y}
+                size="small"
+                clickable
+                color={y === year ? 'primary' : 'default'}
+                variant={y === year ? 'filled' : 'outlined'}
+                onClick={() => onYear(y)}
+              />
             ))}
           </Stack>
-        </Collapse>
-      )}
-    </Box>
+        )}
+        {events.length === 0 ? (
+          <Typography color="text.secondary" sx={{ px: 3, py: 3 }}>
+            In diesem Jahr keine Events besucht.
+          </Typography>
+        ) : (
+          <List sx={{ py: 1 }}>
+            {events.map((event, index) => (
+              <ListItem key={event.id} divider={index < events.length - 1} sx={{ px: 3 }}>
+                <ListItemText
+                  primary={event.title}
+                  secondary={formatDay(event.date)}
+                  slotProps={{
+                    primary: { sx: { fontWeight: 'bold', overflowWrap: 'anywhere' } },
+                    secondary: { sx: { fontVariantNumeric: 'tabular-nums' } },
+                  }}
+                />
+              </ListItem>
+            ))}
+          </List>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, py: 2, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+        <Button onClick={onClose}>Schließen</Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 
 export default function ProfileActivitySummary({ profile }: { profile: UserWithStats }) {
   // Counted by the backend (GET /user/me?stats=true): { "2025": 4, "2026": 2 }
-  const getVisitedEventsByYearBreakdown = () => profile?.eventsAttendedByYear ?? {};
-  // The events themselves, newest first, grouped by year for the list under each count.
+  const breakdown: Record<number, number> = profile?.eventsAttendedByYear ?? {};
+  const years = Object.keys(breakdown).map(Number).sort((a, b) => b - a);
+  // The year whose events are shown in the dialog.
+  const [openYear, setOpenYear] = useState<number | null>(null);
+  // The events themselves, newest first, grouped by year for the dialog.
   const eventsByYear = useMemo(() => {
     const grouped: Record<number, AttendedEvent[]> = {};
     for (const event of profile?.attendedEvents ?? []) {
@@ -89,30 +113,37 @@ export default function ProfileActivitySummary({ profile }: { profile: UserWithS
                   Besuchte Events
                 </Typography>
 
-                {(() => {
-                  const breakdown = getVisitedEventsByYearBreakdown();
-                  const years = Object.keys(breakdown).map(Number).sort((a, b) => b - a);
-                  if (years.length === 0) {
-                    return (
-                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, fontSize: '0.78rem' }}>
-                        Noch keine Events besucht
-                      </Typography>
-                    );
-                  }
-                  return (
-                    <Stack spacing={0.5} sx={{ mt: 1 }}>
-                      {years.map((y, index) => (
-                        <AttendedYear
+                {years.length === 0 ? (
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, fontSize: '0.78rem' }}>
+                    Noch keine Events besucht
+                  </Typography>
+                ) : (
+                  // One row per year, like the forum table below; a row opens the year's events.
+                  <Table size="small" aria-label="Besuchte Events pro Jahr" sx={{ mt: 1 }}>
+                    <TableBody>
+                      {years.map((y) => (
+                        <TableRow
                           key={y}
-                          year={y}
-                          count={breakdown[y]}
-                          events={eventsByYear[y] ?? []}
-                          defaultOpen={index === 0}
-                        />
+                          hover
+                          onClick={() => setOpenYear(y)}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenYear(y); } }}
+                          tabIndex={0}
+                          role="button"
+                          aria-label={`Besuchte Events ${y} anzeigen`}
+                          sx={{ cursor: 'pointer' }}
+                        >
+                          <TableCell component="th" scope="row">{y}</TableCell>
+                          <TableCell align="right">
+                            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'flex-end' }}>
+                              <span>{breakdown[y]} Event{breakdown[y] === 1 ? '' : 's'}</span>
+                              <ChevronRightIcon fontSize="small" sx={{ color: 'text.secondary' }} />
+                            </Stack>
+                          </TableCell>
+                        </TableRow>
                       ))}
-                    </Stack>
-                  );
-                })()}
+                    </TableBody>
+                  </Table>
+                )}
               </Box>
             </Stack>
           </Box>
@@ -140,6 +171,13 @@ export default function ProfileActivitySummary({ profile }: { profile: UserWithS
           </Box>
         </Stack>
       </CardContent>
+      <AttendedEventsDialog
+        years={years}
+        year={openYear}
+        onYear={setOpenYear}
+        events={openYear !== null ? eventsByYear[openYear] ?? [] : []}
+        onClose={() => setOpenYear(null)}
+      />
     </Card>
   );
 }
