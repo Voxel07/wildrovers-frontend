@@ -172,7 +172,11 @@ export interface Poll {
   question: string;
   options: PollOption[];
   allowMultiple?: boolean;
+  /** Most options one user may choose when allowMultiple is set; null means no limit. */
+  maxVotes?: number | null;
   anonymous?: boolean;
+  /** http(s) link with more information. */
+  link?: string | null;
   creatorId?: number | null;
   closingDate?: string | null;
   closed?: boolean;

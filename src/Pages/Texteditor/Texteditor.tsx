@@ -276,7 +276,7 @@ export default function TextEditor(props: TextEditorProps) {
                   Optionen: {filledOptions(pollForm).map(o => o.optionText).join(', ')}
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                  Mehrfachauswahl: {pollForm.allowMultiple ? 'Ja' : 'Nein'} · Anonym: {pollForm.anonymous ? 'Ja' : 'Nein'}
+                  Mehrfachauswahl: {pollForm.allowMultiple ? (pollForm.maxVotes.trim() ? `bis zu ${pollForm.maxVotes}` : 'Ja') : 'Nein'} · Anonym: {pollForm.anonymous ? 'Ja' : 'Nein'}
                 </Typography>
               </Alert>
             )}

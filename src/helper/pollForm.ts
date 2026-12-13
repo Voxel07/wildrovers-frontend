@@ -19,15 +19,20 @@ export interface PollForm {
   question: string;
   options: PollOptionForm[];
   allowMultiple: boolean;
+  /** Most options per voter as typed; '' means no limit. Only used with allowMultiple. */
+  maxVotes: string;
   anonymous: boolean;
   closingDate: string | null;
+  link: string;
 }
 
 export interface PollPayload {
   question: string;
   allowMultiple: boolean;
+  maxVotes: number | null;
   anonymous: boolean;
   closingDate: string | null;
+  link: string | null;
   options: Array<{ id: number | null; optionText: string; optionDate: string | null; optionEndDate: string | null }>;
 }
 
@@ -56,8 +61,10 @@ export function createEmptyPoll(): PollForm {
     question: '',
     options: [makePollOption(), makePollOption()],
     allowMultiple: false,
+    maxVotes: '',
     anonymous: false,
     closingDate: null,
+    link: '',
   };
 }
 
@@ -73,14 +80,30 @@ export function pollFromServer(poll: Poll | null | undefined): PollForm {
       eventId: o.eventId || null,
     })),
     allowMultiple: Boolean(poll?.allowMultiple),
+    maxVotes: poll?.maxVotes != null ? String(poll.maxVotes) : '',
     anonymous: Boolean(poll?.anonymous),
     closingDate: poll?.closingDate ?? null,
+    link: poll?.link ?? '',
   };
 }
 
 /** Options that will be saved: those with text. */
 export function filledOptions(poll: PollForm): PollOptionForm[] {
   return poll.options.filter((o) => o.optionText.trim() !== '');
+}
+
+/** Same limit as the backend (Polls.LINK_MAX_LENGTH). */
+export const POLL_LINK_MAX_LENGTH = 2048;
+
+/** The link as an http(s) URL, or null if it is not one. Also guards rendering against javascript: links. */
+export function safePollLink(link: string | null | undefined): string | null {
+  if (!link) return null;
+  try {
+    const url = new URL(link.trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 /** @returns an error message for the user, or null if the poll can be saved */
@@ -92,6 +115,14 @@ export function validatePoll(poll: PollForm): string | null {
   const filled = filledOptions(poll);
   if (filled.length < 2) return 'Bitte gib mindestens 2 Optionen ein.';
   if (filled.length > MAX_POLL_OPTIONS) return `Eine Umfrage darf höchstens ${MAX_POLL_OPTIONS} Optionen haben.`;
+  if (poll.allowMultiple && poll.maxVotes.trim() !== '') {
+    const max = Number(poll.maxVotes);
+    if (!Number.isInteger(max) || max < 2) return 'Bei Mehrfachauswahl müssen mindestens 2 Stimmen erlaubt sein.';
+    if (max > filled.length) return 'Es können nicht mehr Stimmen erlaubt werden, als es Optionen gibt.';
+  }
+  const link = poll.link.trim();
+  if (link && link.length > POLL_LINK_MAX_LENGTH) return `Der Link darf höchstens ${POLL_LINK_MAX_LENGTH} Zeichen lang sein.`;
+  if (link && !safePollLink(link)) return 'Der Link muss mit http:// oder https:// beginnen.';
   return null;
 }
 
@@ -100,8 +131,10 @@ export function toPollPayload(poll: PollForm): PollPayload {
   return {
     question: poll.question.trim(),
     allowMultiple: poll.allowMultiple,
+    maxVotes: poll.allowMultiple && poll.maxVotes.trim() !== '' ? Number(poll.maxVotes) : null,
     anonymous: poll.anonymous,
     closingDate: poll.closingDate,
+    link: poll.link.trim() || null,
     options: filledOptions(poll).map((o) => ({
       id: o.id,
       optionText: o.optionText.trim(),

@@ -32,6 +32,8 @@ import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import Link from '@mui/material/Link';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 
 // Eigene
 import useAuth from '../../context/useAuth';
@@ -39,7 +41,7 @@ import { AlertsContext } from '../../components/utils/AlertsManager';
 import PollOptionsEditor from './PollOptionsEditor';
 import EventFormDialog, { type EventFormValues } from '../Events/EventFormDialog';
 import ConfirmDialog from '../utils/ConfirmDialog';
-import { pollFromServer, pollToday, toPollPayload, validatePoll } from '../../helper/pollForm';
+import { pollFromServer, pollToday, safePollLink, toPollPayload, validatePoll } from '../../helper/pollForm';
 import { formatDateOptionLabel } from '../../helper/pollDates';
 
 /** Event title limit of the backend (Event.title, @Size max 200). */
@@ -90,6 +92,9 @@ export default function PollWidget(props: PollWidgetProps) {
   const [closing, setClosing] = useState(false);
   const [today, setToday] = useState(pollToday);
   const closed = Boolean(poll.closed || (poll.closingDate && poll.closingDate < today));
+  const maxVotes = poll.allowMultiple && poll.maxVotes ? poll.maxVotes : null;
+  const limitReached = maxVotes != null && selectedOptions.length >= maxVotes;
+  const pollLink = safePollLink(poll.link);
   const isPollCreator = auth.isAuthenticated && (poll.creatorId == null ? isPostCreator : poll.creatorId === auth.userId);
 
   useEffect(() => setPoll(pollData), [pollData]);
@@ -191,6 +196,10 @@ export default function PollWidget(props: PollWidgetProps) {
   const handleVoteSubmit = () => {
     if (selectedOptions.length === 0) {
       alertsManagerRef.current?.showAlert('warning', 'Bitte wähle mindestens eine Option aus.');
+      return;
+    }
+    if (maxVotes != null && selectedOptions.length > maxVotes) {
+      alertsManagerRef.current?.showAlert('warning', `Du kannst höchstens ${maxVotes} Optionen wählen.`);
       return;
     }
 
@@ -326,6 +335,17 @@ export default function PollWidget(props: PollWidgetProps) {
           </Stack>
         </Stack>
 
+        {pollLink && (
+          <Link
+            href={pollLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, mb: 2, maxWidth: '100%', overflowWrap: 'anywhere' }}
+          >
+            <OpenInNewIcon sx={{ fontSize: '1rem', flexShrink: 0 }} />
+            {pollLink}
+          </Link>
+        )}
         {(closed || poll.closingDate) && (
           <Chip
             size="small"
@@ -338,6 +358,11 @@ export default function PollWidget(props: PollWidgetProps) {
           <FormControl component="fieldset" sx={{ width: '100%' }}>
             {poll.allowMultiple ? (
               <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                {maxVotes != null && (
+                  <Typography variant="caption" color="text.secondary" sx={{ mb: 1 }}>
+                    Wähle bis zu {maxVotes} Optionen ({selectedOptions.length}/{maxVotes})
+                  </Typography>
+                )}
                 {poll.options.map((option) => (
                   <Stack key={option.id} direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
                     <FormControlLabel
@@ -345,6 +370,7 @@ export default function PollWidget(props: PollWidgetProps) {
                         <Checkbox
                           color="primary"
                           checked={selectedOptions.includes(option.id)}
+                          disabled={limitReached && !selectedOptions.includes(option.id)}
                           onChange={() => handleCheckboxChange(option.id)}
                         />
                       }

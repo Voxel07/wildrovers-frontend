@@ -18,7 +18,7 @@ import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 
 import PollDateGenerator from './PollDateGenerator';
 import { formatDateOptionLabel } from '../../helper/pollDates';
-import { filledOptions, makePollOption, pollToday, type PollForm, type PollOptionForm } from '../../helper/pollForm';
+import { filledOptions, makePollOption, POLL_LINK_MAX_LENGTH, pollToday, type PollForm, type PollOptionForm } from '../../helper/pollForm';
 import type { GeneratedDateOption } from '../../helper/pollDates';
 
 interface PollOptionsEditorProps {
@@ -61,6 +61,21 @@ export default function PollOptionsEditor({ value, onChange, allowReplace = true
         variant="outlined"
         value={question}
         onChange={(e) => update({ question: e.target.value })}
+        sx={{ mb: 2 }}
+      />
+
+      <TextField
+        margin="dense"
+        label="Link (optional)"
+        placeholder="https://…"
+        helperText="Weitere Infos zur Umfrage, z. B. Campingplatz oder Packliste"
+        type="url"
+        fullWidth
+        variant="outlined"
+        size="small"
+        value={value.link}
+        onChange={(e) => update({ link: e.target.value })}
+        slotProps={{ htmlInput: { maxLength: POLL_LINK_MAX_LENGTH } }}
         sx={{ mb: 3 }}
       />
 
@@ -171,6 +186,20 @@ export default function PollOptionsEditor({ value, onChange, allowReplace = true
           label="Mehrfachauswahl erlauben"
         />
       </Box>
+      {allowMultiple && (
+        <Box sx={{ ml: 4, mb: 1 }}>
+          <TextField
+            type="number"
+            size="small"
+            label="Stimmen pro Person"
+            placeholder="Unbegrenzt"
+            helperText="Leer lassen für beliebig viele"
+            value={value.maxVotes}
+            onChange={(e) => update({ maxVotes: e.target.value })}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: 2, max: Math.max(2, filledOptions(value).length), step: 1 } }}
+          />
+        </Box>
+      )}
       <Box>
         <FormControlLabel
           control={
