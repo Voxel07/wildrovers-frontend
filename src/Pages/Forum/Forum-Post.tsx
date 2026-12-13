@@ -43,6 +43,7 @@ import ForumQuill from '../../components/Forum/LazyForumQuill';
 import Post from '../../components/Forum/Post';
 import Answer from '../../components/Forum/Answer';
 import PollWidget from '../../components/Forum/PollWidget';
+import OrderSection from '../../components/Forum/OrderSection';
 import FeeWidget from '../../components/Fees/FeeWidget';
 import PollOptionsEditor from '../../components/Forum/PollOptionsEditor';
 import ForumContent from '../../components/Forum/ForumContent';
@@ -166,6 +167,7 @@ export default function Forum_Post() {
 
   // Poll Dialog State
   const [createPollOpen, setCreatePollOpen] = useState(false);
+  const [createOrderOpen, setCreateOrderOpen] = useState(false);
   const [pollsVisible, setPollsVisible] = useState(true);
   const [hiddenEvents, setHiddenEvents] = useState<number[]>([]);
   const [pollForm, setPollForm] = useState(createEmptyPoll);
@@ -410,7 +412,7 @@ export default function Forum_Post() {
         </AccordionSummary>
         <Divider />
         <AccordionDetails sx={{ p: 0 }}>
-          <Post post={post} onUpdate={() => fetchData(true)} onDelete={() => navigate("/Forum/Topic/" + post.topicId)} onAddPoll={() => setCreatePollOpen(true)} pollsVisible={pollsVisible} onTogglePolls={() => setPollsVisible(v => !v)} />
+          <Post post={post} onUpdate={() => fetchData(true)} onDelete={() => navigate("/Forum/Topic/" + post.topicId)} onAddPoll={() => setCreatePollOpen(true)} onAddOrder={isLoggedIn ? () => setCreateOrderOpen(true) : undefined} pollsVisible={pollsVisible} onTogglePolls={() => setPollsVisible(v => !v)} />
         </AccordionDetails>
       </Accordion>
 
@@ -436,6 +438,17 @@ export default function Forum_Post() {
             ))}
           </Grid>
         </Box>
+      )}
+
+      {/* Collective orders (signed-in users only: they list names and payments) */}
+      {isLoggedIn && (
+        <OrderSection
+          key={`${post.id}:${auth.userId}`}
+          postId={post.id}
+          visible={pollsVisible}
+          createOpen={createOrderOpen}
+          onCreateClose={() => setCreateOrderOpen(false)}
+        />
       )}
 
       {/* Associated Event Details & Attendance */}

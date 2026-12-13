@@ -5,6 +5,30 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
+Needs the matching backend (see its CHANGELOG): it relies on the new poll fields `maxVotes` and
+`link` and the new `/forum/order` endpoints.
+
+### Added
+- Polls with multiple choice can limit the votes per person ("Stimmen pro Person"; empty means no
+  limit). The poll shows "Wähle bis zu N Optionen" with a counter and greys out the remaining
+  options once the limit is reached.
+- Polls can have an optional link (e.g. campsite or packing list), shown under the question and
+  opened in a new tab.
+- Collective orders ("Sammelbestellung") in forum posts. The post author, Vorstand and Admins add
+  one with the new shopping-cart button next to "Umfrage hinzufügen". An order has a title,
+  optional description, shop link, deadline, and a list of items with optional prices.
+  - "Artikel": members choose their quantity per item with − / + and see who ordered what.
+  - "Zu bestellen": what to order in total, per item, with prices and the grand total;
+    "Liste kopieren" copies it as text.
+  - "Zahlungen": each member's items, amount and status (Offen / Teilweise bezahlt / Bezahlt),
+    with a progress bar of the money paid.
+  - The organizer can mark members as paid, enter orders for other members ("Für Mitglied
+    eintragen"), remove entries, and edit, close, reopen or delete the order.
+  - Once paid, a member's items are locked for them; after the deadline or once closed, only the
+    organizer can change the order.
+  - Only visible when signed in, since it shows names and payments. It is hidden together with
+    the polls by the post's show/hide toggle.
+
 ### Changed
 - Events page: the window keeps a fixed height and the whole area between navbar and footer
   scrolls, header included, so the list can be scrolled anywhere on the page. The header spacing

@@ -25,6 +25,7 @@ import SaveIcon from '@mui/icons-material/Save';
 import CancelIcon from '@mui/icons-material/Cancel';
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
 import BarChartIcon from '@mui/icons-material/BarChart';
+import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
@@ -64,6 +65,7 @@ interface PostProps {
     onUpdate?: () => void;
     onDelete?: () => void;
     onAddPoll?: () => void;
+    onAddOrder?: () => void;
     pollsVisible?: boolean;
     onTogglePolls?: () => void;
 }
@@ -99,7 +101,7 @@ function votingReducer(state: VotingState, action: VotingAction): VotingState {
     }
 }
 
-export default function Post({ post, onUpdate, onDelete, onAddPoll, pollsVisible, onTogglePolls }: PostProps) {
+export default function Post({ post, onUpdate, onDelete, onAddPoll, onAddOrder, pollsVisible, onTogglePolls }: PostProps) {
     const { auth } = useAuth();
     const alertsManagerRef = use(AlertsContext);
 
@@ -341,8 +343,21 @@ export default function Post({ post, onUpdate, onDelete, onAddPoll, pollsVisible
                                     </Button>
                                 </Tooltip>
                             )}
+                            {isCreatorOrAdmin && onAddOrder && (
+                                <Tooltip describeChild title="Sammelbestellung: Mitglieder tragen ein, was sie wollen, du siehst, was zu bestellen ist und wer bezahlt hat">
+                                    <Button
+                                        variant="outlined"
+                                        color="primary"
+                                        size="small"
+                                        startIcon={<ShoppingCartIcon />}
+                                        onClick={onAddOrder}
+                                    >
+                                        Sammelbestellung
+                                    </Button>
+                                </Tooltip>
+                            )}
                             {onTogglePolls && (
-                                <Tooltip title={pollsVisible ? 'Umfragen ausblenden' : 'Umfragen einblenden'}>
+                                <Tooltip title={pollsVisible ? 'Umfragen und Bestellungen ausblenden' : 'Umfragen und Bestellungen einblenden'}>
                                     <IconButton size="small" onClick={onTogglePolls} color={pollsVisible ? 'primary' : 'default'}>
                                         {pollsVisible ? <VisibilityIcon fontSize="small" /> : <VisibilityOffIcon fontSize="small" />}
                                     </IconButton>

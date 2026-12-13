@@ -183,6 +183,45 @@ export interface Poll {
   [key: string]: unknown;
 }
 
+/** One member's quantity of an item in a collective order. */
+export interface OrderEntry {
+  id: number;
+  userId: number;
+  userName: string;
+  quantity: number;
+  paid: boolean;
+}
+
+export interface OrderItem {
+  id: number;
+  name: string;
+  /** Euro per piece; null when unknown. */
+  price: number | null;
+  /** Sum of all entries. */
+  quantity: number;
+  entries: OrderEntry[];
+}
+
+/** A collective order (Sammelbestellung) in a forum post, as GET /forum/order returns it. */
+export interface CollectiveOrder {
+  id: number;
+  postId: number;
+  title: string;
+  description: string | null;
+  link: string | null;
+  /** yyyy-MM-dd, last day to sign up */
+  closingDate: string | null;
+  closed: boolean;
+  closedAt: number | null;
+  creatorId: number | null;
+  creatorName: string | null;
+  /** Organizer (creator of the order or post) or moderator. */
+  canManage: boolean;
+  /** Open for sign-ups. */
+  canJoin: boolean;
+  items: OrderItem[];
+}
+
 export type AttendanceStatus = 'YES' | 'NO' | 'MAYBE';
 
 export interface EventAttendance {
