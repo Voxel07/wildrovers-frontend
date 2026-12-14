@@ -5,6 +5,8 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
+## [0.3.10] 14.12.2026
+
 Needs the matching backend (see its CHANGELOG): it relies on the new poll fields `maxVotes` and
 `link` and the new `/forum/order` endpoints.
 
