@@ -5,6 +5,45 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
+Needs the matching backend (see its CHANGELOG): new endpoints for answer likes, answer positions,
+moderation, search, mention suggestions and team rules.
+
+### Added
+- Forum: posts with new answers count as unread again; topic pages list pinned posts first, then
+  the posts with the most recent activity, and show who answered last and when. Topic rows show
+  the most recently active post.
+- Forum: opening a post jumps to the first answer written since the last visit and marks new
+  answers with "Neu". Answers have a "Link kopieren" entry; links to `#answer-…` open the right
+  answer page and highlight the answer.
+- Forum: likes and dislikes on answers.
+- Forum: "Zitieren" on posts and answers adds a quote (with an @mention of its author) to the reply.
+- Forum: typing `@` in the editor suggests team members; mentioned members are notified.
+- Forum: search box on the forum page and a results page (`/Forum/Suche?q=`) that searches titles,
+  posts and answers; results from answers link straight to the answer.
+- Forum moderation (Vorstand, Admin): pin, lock (no new answers from members) and move posts to
+  another topic from the post's menu. Locked posts show a notice instead of the reply editor.
+- Categories can limit who creates topics and posts ("Wer darf Themen und Beiträge erstellen?");
+  the "add topic" / "add post" buttons follow it.
+- Profile: new notification setting "Antworten & Erwähnungen" (answers to your posts, posts you
+  answered, and mentions), separate from "Forum (neue Beiträge)".
+- Polls: every option can have its own link (link button next to the option), shown as an icon
+  next to the option.
+- Team rules are versioned: the page loads the current version from the backend, can show any
+  earlier version, and "Änderungen anzeigen" compares two versions word by word (added, removed,
+  changed sections; optionally only the changes). Vorstand and Admins publish new versions with
+  "Neue Version", starting from the shown text.
+
+### Fixed
+- Forum on phones: the post page no longer gets wider than the screen. Text written with the
+  editor (which stores every space as a no-break space) wraps again, long words and links break,
+  and the post header (author, pinned/locked chips, actions), the button row, the info chips, poll
+  option and result rows, the topic page's paging bar and the order list ("Zu bestellen") wrap or
+  shrink to fit instead of pushing the page sideways or being cut off.
+- Quotes (blockquotes) in posts and answers are shown as quotes even before the editor was opened.
+- Titles with "&" or "@" no longer show "&amp;" / "&#64;" (with the backend fix and migration).
+- Forum categories: the header no longer nests buttons inside a button (invalid HTML, React
+  warning). The expand arrow is a real button with "Themen ein-/ausblenden" for screen readers.
+
 ## [0.3.10] 14.12.2026
 
 Needs the matching backend (see its CHANGELOG): it relies on the new poll fields `maxVotes` and

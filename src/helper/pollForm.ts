@@ -13,6 +13,8 @@ export interface PollOptionForm {
   /** yyyy-MM-dd */
   optionEndDate: string | null;
   eventId: number | null;
+  /** Optional http(s) link of this option, as typed. */
+  link: string;
 }
 
 export interface PollForm {
@@ -33,7 +35,7 @@ export interface PollPayload {
   anonymous: boolean;
   closingDate: string | null;
   link: string | null;
-  options: Array<{ id: number | null; optionText: string; optionDate: string | null; optionEndDate: string | null }>;
+  options: Array<{ id: number | null; optionText: string; optionDate: string | null; optionEndDate: string | null; link: string | null }>;
 }
 
 let nextOptionKey = 0;
@@ -52,6 +54,7 @@ export function makePollOption(fields: Partial<Omit<PollOptionForm, 'key'>> = {}
     optionDate: null,
     optionEndDate: null,
     eventId: null,
+    link: '',
     ...fields,
   };
 }
@@ -78,6 +81,7 @@ export function pollFromServer(poll: Poll | null | undefined): PollForm {
       optionDate: o.optionDate || null,
       optionEndDate: o.optionEndDate || null,
       eventId: o.eventId || null,
+      link: o.link ?? '',
     })),
     allowMultiple: Boolean(poll?.allowMultiple),
     maxVotes: poll?.maxVotes != null ? String(poll.maxVotes) : '',
@@ -123,6 +127,12 @@ export function validatePoll(poll: PollForm): string | null {
   const link = poll.link.trim();
   if (link && link.length > POLL_LINK_MAX_LENGTH) return `Der Link darf höchstens ${POLL_LINK_MAX_LENGTH} Zeichen lang sein.`;
   if (link && !safePollLink(link)) return 'Der Link muss mit http:// oder https:// beginnen.';
+  for (const option of filled) {
+    const optionLink = option.link.trim();
+    if (!optionLink) continue;
+    if (optionLink.length > POLL_LINK_MAX_LENGTH) return `Der Link einer Option darf höchstens ${POLL_LINK_MAX_LENGTH} Zeichen lang sein.`;
+    if (!safePollLink(optionLink)) return `Der Link von „${option.optionText.trim()}“ muss mit http:// oder https:// beginnen.`;
+  }
   return null;
 }
 
@@ -140,6 +150,7 @@ export function toPollPayload(poll: PollForm): PollPayload {
       optionText: o.optionText.trim(),
       optionDate: o.optionDate || null,
       optionEndDate: o.optionDate ? (o.optionEndDate || null) : null,
+      link: o.link.trim() || null,
     })),
   };
 }

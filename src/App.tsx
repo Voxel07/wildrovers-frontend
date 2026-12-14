@@ -25,6 +25,7 @@ const Forum = lazy(() => import('./Pages/Forum/Forum'));
 const Categories = lazy(() => import('./Pages/Forum/Forum-Categories'));
 const Topics = lazy(() => import('./Pages/Forum/Forum-Topic'));
 const Posts = lazy(() => import('./Pages/Forum/Forum-Post'));
+const ForumSearch = lazy(() => import('./Pages/Forum/Forum-Search'));
 const TextEditor = lazy(() => import('./Pages/Texteditor/Texteditor'));
 
 
@@ -100,6 +101,7 @@ function App() {
                   <Route path="Category/:id/*" element={<Categories />} />
                   <Route path="Topic/:id/*" element={<Topics />} />
                   <Route path="Post/:id/*" element={<Posts />} />
+                  <Route path="Suche" element={<ForumSearch />} />
                 </Route>
 
                 <Route element={<RequireAuth allowedRoles={AUTHENTICATED_ROLES} />}>

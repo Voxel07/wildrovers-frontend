@@ -24,7 +24,7 @@ import AccordionDetails from '@mui/material/AccordionDetails';
 
 // Eigene
 import Post from '../../components/Forum/Posts';
-import { convertTimestamp, isModerator } from '../../helper/converter';
+import { convertTimestamp, hasRequiredRole, isModerator } from '../../helper/converter';
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
 import ForumChips from '../../components/Forum/ForumChips';
 import TreasuryWidget from '../../components/Treasury/TreasuryWidget';
@@ -46,8 +46,6 @@ type FetchAction =
   | { type: 'PAGE_SUCCESS'; posts: ForumPost[]; postTotal: number }
   | { type: 'FETCH_ERROR'; payload: string; status: number };
 
-type PostSortField = 'creationDate' | 'title' | 'answerCount' | 'views';
-
 const initialFetchState: FetchState = { posts: [], postTotal: 0, topicData: null, loading: true, error: null, errorStatus: null };
 
 function fetchReducer(state: FetchState, action: FetchAction): FetchState {
@@ -67,9 +65,7 @@ export default function Forum_Topic() {
   const { auth, ready } = useAuth();
   const [fetchState, dispatch] = useReducer(fetchReducer, initialFetchState);
   const { posts, postTotal, topicData, loading, error, errorStatus } = fetchState;
-  // Oldest first within the page.
-  const sort: { field: PostSortField; direction: 'asc' | 'desc' } = { field: 'creationDate', direction: 'asc' };
-  // Posts are paged on the server (newest first).
+  // Posts are paged and ordered on the server: pinned first, then by last activity.
   const [paging, setPaging] = useState({ page: 0, size: 10 });
 
   const fetchTopicData = useCallback(() => {
@@ -127,15 +123,6 @@ export default function Forum_Topic() {
         dispatch({ type: 'FETCH_ERROR', payload: extractErrorMessage(error), status: getErrorStatus(error) || 0 });
       });
   };
-
-  const sortedPosts = [...posts].sort((a, b) => {
-    const valA = a[sort.field] ?? 0;
-    const valB = b[sort.field] ?? 0;
-    const cmp = typeof valA === 'string'
-      ? valA.localeCompare(String(valB))
-      : (valA as number) < (valB as number) ? -1 : (valA as number) > (valB as number) ? 1 : 0;
-    return sort.direction === 'asc' ? cmp : -cmp;
-  });
 
   if (loading) {
     return (
@@ -236,7 +223,9 @@ export default function Forum_Topic() {
               <FeesTopicIntro canManage={isModerator(auth.roles)} />
             )}
             <Post
-              posts={sortedPosts}
+              posts={posts}
+              canAdd={auth.isAuthenticated && hasRequiredRole(auth.roles, topicData.postRole || 'Besucher')
+                && (topicData.specialType !== 'FEES' || isModerator(auth.roles))}
               topicId={id}
               topic={topic}
               total={postTotal}

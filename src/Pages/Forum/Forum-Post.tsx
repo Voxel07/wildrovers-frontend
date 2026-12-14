@@ -1,5 +1,5 @@
 import { useEffect, useState, use, useCallback, useReducer, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import api, { extractErrorMessage, getErrorData, getErrorStatus } from '../../helper/api';
 import useSessionDraft from '../../hooks/useSessionDraft';
 
@@ -35,6 +35,8 @@ import DialogContentText from '@mui/material/DialogContentText';
 import DialogActions from '@mui/material/DialogActions';
 import IconButton from '@mui/material/IconButton';
 import Pagination from '@mui/material/Pagination';
+import Alert from '@mui/material/Alert';
+import LockIcon from '@mui/icons-material/Lock';
 
 // Quill for Reply Editor
 import ForumQuill from '../../components/Forum/LazyForumQuill';
@@ -50,6 +52,7 @@ import ForumContent from '../../components/Forum/ForumContent';
 import PackingSummary from '../../components/Events/PackingSummary';
 import { eventHasPassed, PAST_EVENT_HINT } from '../../helper/events';
 import { createEmptyPoll, toPollPayload, validatePoll } from '../../helper/pollForm';
+import { isEmptyHtml, quoteHtml } from '../../helper/forumQuote';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import useAuth from '../../context/useAuth';
 import { convertTimestamp, hasRequiredRole, isModerator } from '../../helper/converter';
@@ -146,6 +149,7 @@ function fetchReducer(state: FetchState, action: FetchAction): FetchState {
 export default function Forum_Post() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { auth, ready } = useAuth();
   const alertsManagerRef = use(AlertsContext);
 
@@ -158,6 +162,14 @@ export default function Forum_Post() {
 
   const isLoggedIn = auth.isAuthenticated;
   const isTeamMember = isLoggedIn && hasRequiredRole(auth.roles, 'Frischling');
+
+  // When the reader had opened this post before (epoch ms): answers written later are new.
+  const [previousViewedAt, setPreviousViewedAt] = useState<number | null>(null);
+  // The answer a link (#answer-…) or the jump to the first new answer points to.
+  const [highlightAnswerId, setHighlightAnswerId] = useState<number | null>(null);
+  // Scrolled into view once its answer page is shown.
+  const pendingScrollRef = useRef<number | null>(null);
+  const replyEditorRef = useRef<HTMLDivElement | null>(null);
 
   // Reply State
   const [replyContent, setReplyContent, clearReplyDraft] = useSessionDraft(`draft:answer:${id}`, '');
@@ -279,12 +291,68 @@ export default function Forum_Post() {
     fetchData(false, 1);
   }, [ready, fetchData, auth.userId, auth.roles]);
 
+  /** Opens the answer page that holds the located answer and scrolls to it. */
+  const goToAnswer = useCallback((params: { answer?: number; since?: number }) => {
+    api.get<{ answerId: number; index: number } | ''>('/forum/answer/locate', { params: { post: id, ...params } })
+      .then(res => {
+        // 204: no answer since the last visit.
+        if (!res.data) return;
+        const page = Math.floor(res.data.index / ANSWERS_PER_PAGE) + 1;
+        pendingScrollRef.current = res.data.answerId;
+        setHighlightAnswerId(res.data.answerId);
+        if (page !== answerPageRef.current) fetchData(true, page);
+        else setAnswerScrollTick(t => t + 1);
+      })
+      .catch(() => { /* No such answer (deleted, or no new ones): stay where we are. */ });
+  }, [id, fetchData]);
+  // Re-runs the scroll effect when the target is already on the shown page.
+  const [answerScrollTick, setAnswerScrollTick] = useState(0);
+
   // Read tracking is a separate write, so reloads and silent refetches do not count as views.
+  // The previous read time tells which answers are new; the page jumps to the first of them,
+  // unless the address names an answer.
   useEffect(() => {
+    if (!ready) return;
+    setPreviousViewedAt(null);
+    const hash = /^#answer-(\d+)$/.exec(window.location.hash);
+    if (hash) goToAnswer({ answer: Number(hash[1]) });
     if (!isLoggedIn) return;
-    api.post('/forum/post/view', null, { params: { post: id } })
+    let cancelled = false;
+    api.post<{ previousViewedAt: number | null }>('/forum/post/view', null, { params: { post: id } })
+      .then(res => {
+        if (cancelled) return;
+        const since = res.data?.previousViewedAt ?? null;
+        setPreviousViewedAt(since);
+        if (since != null && !hash) goToAnswer({ since });
+      })
       .catch(error => console.error("Failed to mark post as read", error));
-  }, [id, isLoggedIn]);
+    return () => { cancelled = true; };
+  }, [id, ready, isLoggedIn, goToAnswer]);
+
+  // Links to an answer of this post while it is open (e.g. from a quote or a copied link).
+  useEffect(() => {
+    const hash = /^#answer-(\d+)$/.exec(location.hash);
+    if (hash && ready) goToAnswer({ answer: Number(hash[1]) });
+  }, [location.hash, ready, goToAnswer]);
+
+  // Scrolls to the pending answer once it is rendered; the highlight fades after a while.
+  useEffect(() => {
+    const target = pendingScrollRef.current;
+    if (target == null || loading) return;
+    const element = document.getElementById(`answer-${target}`);
+    if (!element) return;
+    pendingScrollRef.current = null;
+    element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const timer = window.setTimeout(() => setHighlightAnswerId(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [answers, loading, answerScrollTick]);
+
+  /** Adds a quote of a post or answer to the reply and opens the editor there. */
+  const handleQuote = (author: string | undefined, html: string) => {
+    setReplyContent(isEmptyHtml(replyContent) ? quoteHtml(author, html) : replyContent + quoteHtml(author, html));
+    setReplyEditorOpen(true);
+    window.setTimeout(() => replyEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+  };
 
   const handleReplySubmit = () => {
     if (!replyContent || replyContent.trim() === '' || replyContent === '<p><br></p>') {
@@ -293,13 +361,15 @@ export default function Forum_Post() {
     }
 
     setSubmittingReply(true);
-    api.put(`/forum/answer?post=${id}`, {
+    api.put<number>(`/forum/answer?post=${id}`, {
       content: replyContent
     })
-      .then(() => {
+      .then((res) => {
         alertsManagerRef.current?.showAlert('success', 'Antwort erfolgreich hinzugefügt');
         clearReplyDraft();
+        setReplyEditorOpen(false);
         // Reload silently and show the last page, where the new answer is
+        if (typeof res.data === 'number') pendingScrollRef.current = res.data;
         fetchData(true, Math.max(1, Math.ceil((answerTotal + 1) / ANSWERS_PER_PAGE)));
       })
       .catch(error => {
@@ -363,6 +433,9 @@ export default function Forum_Post() {
     );
   }
 
+  // Locked posts take answers from Vorstand/Admin only.
+  const canReply = Boolean(auth.user) && (!post.locked || isModerator(auth.roles));
+
   const postChips = [
     { tooltip: "Ersteller", icon: <PersonOutlineIcon />, label: post.creator || 'Unbekannt' },
     { tooltip: "Erstellungsdatum", icon: <EventNoteIcon />, label: convertTimestamp(post.creationDate) },
@@ -412,7 +485,10 @@ export default function Forum_Post() {
         </AccordionSummary>
         <Divider />
         <AccordionDetails sx={{ p: 0 }}>
-          <Post post={post} onUpdate={() => fetchData(true)} onDelete={() => navigate("/Forum/Topic/" + post.topicId)} onAddPoll={() => setCreatePollOpen(true)} onAddOrder={isLoggedIn ? () => setCreateOrderOpen(true) : undefined} pollsVisible={pollsVisible} onTogglePolls={() => setPollsVisible(v => !v)} />
+          <Post post={post} onUpdate={() => fetchData(true)} onDelete={() => navigate("/Forum/Topic/" + post.topicId)}
+            onQuote={canReply ? () => handleQuote(post.creator, post.content) : undefined}
+            onMoved={() => fetchData(true)}
+            onAddPoll={() => setCreatePollOpen(true)} onAddOrder={isLoggedIn ? () => setCreateOrderOpen(true) : undefined} pollsVisible={pollsVisible} onTogglePolls={() => setPollsVisible(v => !v)} />
         </AccordionDetails>
       </Accordion>
 
@@ -646,12 +722,19 @@ export default function Forum_Post() {
         Antworten ({answerTotal})
       </Typography>
 
-      <Grid container spacing={3} sx={{ flexDirection: 'column' }}>
+      {/* nowrap: a wrapping column grid is as wide as its widest answer, wider than a phone */}
+      <Grid container spacing={3} sx={{ flexDirection: 'column', flexWrap: 'nowrap' }}>
         {answers.length ? (
           <>
             {answers.map(answer => (
               <Grid key={answer.id}>
-                <Answer answer={answer} onUpdate={() => fetchData(true)} />
+                <Answer
+                  answer={answer}
+                  onUpdate={() => fetchData(true)}
+                  onQuote={canReply ? (quoted) => handleQuote(quoted.creator, quoted.content) : undefined}
+                  isNew={previousViewedAt != null && answer.creationDate > previousViewedAt && answer.creator !== auth.user}
+                  highlighted={highlightAnswerId === answer.id}
+                />
               </Grid>
             ))}
             {answerPageCount > 1 && (
@@ -674,13 +757,29 @@ export default function Forum_Post() {
         )}
 
         {/* Reply Editor Form */}
-        {auth.user ? (
+        {auth.user && !canReply ? (
           <Grid sx={{ mt: 4 }}>
+            <Card sx={{ p: 3, textAlign: 'center', border: '1px dashed rgba(255,255,255,0.1)' }}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'center' }}>
+                <LockIcon color="disabled" />
+                <Typography color="text.secondary">
+                  Dieser Beitrag ist gesperrt. Es können keine neuen Antworten geschrieben werden.
+                </Typography>
+              </Stack>
+            </Card>
+          </Grid>
+        ) : auth.user ? (
+          <Grid sx={{ mt: 4 }} ref={replyEditorRef}>
             <Card sx={{ border: '1px solid rgba(255, 255, 255, 0.08)' }}>
               <CardContent>
                 <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 2 }}>
                   Antwort verfassen
                 </Typography>
+                {post.locked && (
+                  <Alert severity="info" icon={<LockIcon />} sx={{ mb: 2 }}>
+                    Der Beitrag ist gesperrt. Als Vorstand kannst du trotzdem antworten.
+                  </Alert>
+                )}
                 <Box
                   sx={{
                     mb: 2,

@@ -5,6 +5,8 @@ import { Box } from '@mui/material';
 import api, { extractErrorMessage, getErrorData } from '../../helper/api';
 import { AlertsContext } from '../utils/AlertsManager';
 import ForumContent from './ForumContent';
+import MentionSuggestions from './MentionSuggestions';
+import useAuth from '../../context/useAuth';
 
 type QuillEditor = ReturnType<ReactQuill['getEditor']>;
 type QuillBlot = Parameters<QuillEditor['getIndex']>[0];
@@ -94,6 +96,7 @@ async function resizeForumPhoto(file: File): Promise<Blob> {
 
 const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onChange, placeholder, style, readOnly, height, autoGrow, minHeight = 150 }, ref) => {
   const alertsManagerRef = use(AlertsContext);
+  const { auth } = useAuth();
   const quillRef = useRef<ReactQuill>(null);
 
   // Expose the underlying quill methods via forwarded ref
@@ -339,6 +342,9 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
         placeholder={placeholder}
         style={{ height: autoGrow ? 'auto' : '100%' }}
       />
+
+      {/* @name suggestions (signed-in writers only: the list needs an account) */}
+      {auth.user && <MentionSuggestions quillRef={quillRef} editorKey={myModules} />}
 
       {/* Image resize handles — fixed-position overlay, driven by rAF */}
       {resizeTarget && (

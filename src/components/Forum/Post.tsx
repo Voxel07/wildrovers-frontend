@@ -1,4 +1,4 @@
-import { useState, use, useReducer, useEffect } from 'react';
+import { useState, use } from 'react';
 import api, { extractErrorMessage, getErrorStatus, apiUrl } from '../../helper/api';
 
 // Mui
@@ -16,10 +16,16 @@ import DialogContentText from '@mui/material/DialogContentText';
 import DialogActions from '@mui/material/DialogActions';
 import TextField from '@mui/material/TextField';
 import VisibilityIcon from '@mui/icons-material/Visibility';
-import ThumbUpOutlinedIcon from '@mui/icons-material/ThumbUpOutlined';
-import ThumbUpIcon from '@mui/icons-material/ThumbUp';
-import ThumbDownOutlinedIcon from '@mui/icons-material/ThumbDownOutlined';
-import ThumbDownIcon from '@mui/icons-material/ThumbDown';
+import PushPinIcon from '@mui/icons-material/PushPin';
+import LockIcon from '@mui/icons-material/Lock';
+import LockOpenIcon from '@mui/icons-material/LockOpen';
+import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove';
+import FormatQuoteIcon from '@mui/icons-material/FormatQuote';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
+import Chip from '@mui/material/Chip';
+import Autocomplete from '@mui/material/Autocomplete';
 import EditIcon from '@mui/icons-material/Edit';
 import SaveIcon from '@mui/icons-material/Save';
 import CancelIcon from '@mui/icons-material/Cancel';
@@ -33,75 +39,29 @@ import Divider from '@mui/material/Divider';
 // Quill
 import ForumQuill from './LazyForumQuill';
 import ForumContent from './ForumContent';
+import VoteButtons from './VoteButtons';
 
 // Eigene
-import { convertTimestamp, formatNumber, isModerator } from '../../helper/converter';
+import { convertTimestamp, isModerator } from '../../helper/converter';
 import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../utils/AlertsManager';
-import type { ForumPost } from '../../types';
-
-type Vote = 'like' | 'dislike';
-
-interface VotingState {
-    likes: number;
-    dislikes: number;
-    voted: Vote | null;
-}
-
-type VotingAction =
-    | { type: 'VOTE_OPTIMISTIC'; payload: Vote }
-    | { type: 'SYNC'; payload: Partial<VotingState> }
-    | { type: 'RESTORE'; payload: VotingState };
-
-/** Answer of /forum/post/vote and /forum/post/myVote. */
-interface VoteResponse {
-    likes?: number;
-    dislikes?: number;
-    myVote?: 'LIKE' | 'DISLIKE' | null;
-}
+import type { ForumPost, ForumTopic } from '../../types';
 
 interface PostProps {
     post?: ForumPost | null;
     onUpdate?: () => void;
     onDelete?: () => void;
+    /** Quotes the post in the reply editor; no quote button without it. */
+    onQuote?: () => void;
+    /** Called after a moderator moved the post into another topic. */
+    onMoved?: (topicId: number) => void;
     onAddPoll?: () => void;
     onAddOrder?: () => void;
     pollsVisible?: boolean;
     onTogglePolls?: () => void;
 }
 
-/** Server vote ("LIKE" / "DISLIKE" / null) as used in the UI ('like' / 'dislike' / null). */
-const fromServerVote = (myVote: string | null | undefined): Vote | null => (myVote ? (myVote.toLowerCase() as Vote) : null);
-
-/**
- * Optimistic like/dislike state. Clicking the active reaction again removes it, clicking the
- * other one switches it (same rules as the backend).
- */
-function votingReducer(state: VotingState, action: VotingAction): VotingState {
-    switch (action.type) {
-        case 'VOTE_OPTIMISTIC': {
-            const type = action.payload;
-            let { likes, dislikes } = state;
-            if (state.voted === 'like') likes = Math.max(0, likes - 1);
-            if (state.voted === 'dislike') dislikes = Math.max(0, dislikes - 1);
-            if (state.voted === type) {
-                return { likes, dislikes, voted: null };
-            }
-            if (type === 'like') likes += 1;
-            else dislikes += 1;
-            return { likes, dislikes, voted: type };
-        }
-        case 'SYNC':
-            // Server truth: counters and the user's vote after the change.
-            return { ...state, ...action.payload };
-        case 'RESTORE':
-            return action.payload;
-        default:
-            return state;
-    }
-}
-
-export default function Post({ post, onUpdate, onDelete, onAddPoll, onAddOrder, pollsVisible, onTogglePolls }: PostProps) {
+export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAddPoll, onAddOrder, pollsVisible, onTogglePolls }: PostProps) {
     const { auth } = useAuth();
     const alertsManagerRef = use(AlertsContext);
 
@@ -111,61 +71,62 @@ export default function Post({ post, onUpdate, onDelete, onAddPoll, onAddOrder, 
     const [saving, setSaving] = useState(false);
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
-    // Optimistic like/dislike state using useReducer
-    const [votingState, dispatchVoting] = useReducer(votingReducer, {
-        likes: post?.likes ?? 0,
-        dislikes: post?.dislikes ?? 0,
-        voted: null,
-    });
-    const { likes, dislikes, voted } = votingState;
-
-    // The user's own vote, so the active button is shown and can be clicked again to remove it.
-    const postId = post?.id;
-    useEffect(() => {
-        if (!auth.user || postId == null) return;
-        let cancelled = false;
-        api.get<VoteResponse>('/forum/post/myVote', { params: { post: postId } })
-            .then(res => {
-                if (!cancelled) dispatchVoting({ type: 'SYNC', payload: { voted: fromServerVote(res.data?.myVote) } });
-            })
-            .catch(err => console.error('Failed to load own vote', err));
-        return () => { cancelled = true; };
-    }, [auth.user, postId]);
+    // Moderation (Vorstand/Admin): pin, lock, move
+    const [modMenuAnchor, setModMenuAnchor] = useState<HTMLElement | null>(null);
+    const [moveOpen, setMoveOpen] = useState(false);
+    const [moveTopics, setMoveTopics] = useState<ForumTopic[]>([]);
+    const [moveTarget, setMoveTarget] = useState<ForumTopic | null>(null);
+    const [moderating, setModerating] = useState(false);
 
     if (!post) return null;
 
     const { id, creator, creationDate, creatorPhotoUrl } = post;
-    const isCreatorOrAdmin = auth.user === creator || isModerator(auth.roles);
+    const isCreatorOrAdmin = Boolean(auth.user) && (auth.user === creator || isModerator(auth.roles));
+    const canModerate = Boolean(auth.user) && isModerator(auth.roles);
     const avatarUrl = apiUrl(creatorPhotoUrl);
 
-    const handleVote = (type: Vote) => {
-        if (!auth.user) {
-            alertsManagerRef.current?.showAlert('warning', 'Bitte einloggen um abzustimmen');
-            return;
-        }
-        // Optimistic update; the same type again removes the vote.
-        const previous = votingState;
-        dispatchVoting({ type: 'VOTE_OPTIMISTIC', payload: type });
+    const showError = (err: unknown) => {
+        const status = getErrorStatus(err) || 500;
+        alertsManagerRef.current?.showAlert('error', `${status}: ${extractErrorMessage(err)}`);
+    };
 
-        api.post<VoteResponse>(`/forum/post/vote?post=${id}&type=${type}`)
-            .then(res => {
-                // Sync with server truth
-                if (res.data) {
-                    dispatchVoting({
-                        type: 'SYNC',
-                        payload: {
-                            likes: res.data.likes ?? 0,
-                            dislikes: res.data.dislikes ?? 0,
-                            voted: fromServerVote(res.data.myVote),
-                        },
-                    });
-                }
+    const handleModeration = (action: 'pin' | 'lock', value: boolean) => {
+        setModMenuAnchor(null);
+        setModerating(true);
+        api.post(`/forum/post/${action}`, null, { params: { post: id, [action === 'pin' ? 'pinned' : 'locked']: value } })
+            .then(() => {
+                const message = action === 'pin'
+                    ? (value ? 'Beitrag angepinnt' : 'Beitrag nicht mehr angepinnt')
+                    : (value ? 'Beitrag gesperrt: keine neuen Antworten' : 'Beitrag entsperrt');
+                alertsManagerRef.current?.showAlert('success', message);
+                onUpdate?.();
             })
-            .catch(err => {
-                console.error('Vote error', err);
-                // Revert optimistic on error
-                dispatchVoting({ type: 'RESTORE', payload: previous });
-            });
+            .catch(showError)
+            .finally(() => setModerating(false));
+    };
+
+    const openMoveDialog = () => {
+        setModMenuAnchor(null);
+        setMoveTarget(null);
+        setMoveOpen(true);
+        api.get<ForumTopic[]>('/forum/topic', { params: { size: 200 } })
+            .then(res => setMoveTopics((res.data ?? [])
+                .filter(t => !t.specialType && t.id !== post.topicId)
+                .sort((a, b) => (a.categoryName ?? '').localeCompare(b.categoryName ?? '') || a.topic.localeCompare(b.topic))))
+            .catch(showError);
+    };
+
+    const handleMove = () => {
+        if (!moveTarget) return;
+        setModerating(true);
+        api.post<{ topicId: number }>('/forum/post/move', null, { params: { post: id, topic: moveTarget.id } })
+            .then(() => {
+                alertsManagerRef.current?.showAlert('success', `Beitrag nach „${moveTarget.topic}“ verschoben`);
+                setMoveOpen(false);
+                onMoved?.(moveTarget.id);
+            })
+            .catch(showError)
+            .finally(() => setModerating(false));
     };
 
     const handleSaveEdit = () => {
@@ -212,32 +173,44 @@ export default function Post({ post, onUpdate, onDelete, onAddPoll, onAddOrder, 
 
     return (
         <Box sx={{ width: '100%', p: { xs: 2, md: 3 } }}>
-            <Grid container spacing={2} sx={{ flexDirection: 'column' }}>
+            {/* nowrap: a wrapping column grid is as wide as its widest child, wider than a phone */}
+            <Grid container spacing={2} sx={{ flexDirection: 'column', flexWrap: 'nowrap' }}>
                 <Grid size={{ xs: 12 }}>
                     <Stack
                         direction="row"
                         spacing={2}
                         sx={{ alignItems: 'center', justifyContent: 'space-between' }}
                     >
-                        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+                        {/* Wraps on phones: the pinned/locked chips move below the author */}
+                        <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1, minWidth: 0 }}>
                             <Avatar
                                 alt={creator ? creator[0].toUpperCase() : 'U'}
                                 src={avatarUrl}
                                 sx={{ bgcolor: 'primary.main', color: 'primary.contrastText', fontWeight: 'bold' }}
                             />
-                            <Box>
-                                <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
+                            <Box sx={{ minWidth: 0 }}>
+                                <Typography variant="subtitle2" sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}>
                                     von {creator}
                                 </Typography>
                                 <Typography variant="caption" color="text.secondary">
                                     erstellt am {convertTimestamp(creationDate)}
                                 </Typography>
                             </Box>
+                            {post.pinned && (
+                                <Tooltip title="Angepinnt: steht im Thema ganz oben">
+                                    <Chip icon={<PushPinIcon />} label="Angepinnt" size="small" color="primary" variant="outlined" />
+                                </Tooltip>
+                            )}
+                            {post.locked && (
+                                <Tooltip title="Gesperrt: keine neuen Antworten">
+                                    <Chip icon={<LockIcon />} label="Gesperrt" size="small" variant="outlined" />
+                                </Tooltip>
+                            )}
                         </Stack>
 
                         {/* Edit controls (creator / admin only) */}
                         {isCreatorOrAdmin && !saving && (
-                            <Stack direction="row" spacing={0.5}>
+                            <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
                                 {isEditing ? (
                                     <>
                                         <Tooltip title="Speichern">
@@ -263,6 +236,14 @@ export default function Post({ post, onUpdate, onDelete, onAddPoll, onAddOrder, 
                                                 <DeleteForeverIcon fontSize="small" />
                                             </IconButton>
                                         </Tooltip>
+                                        {canModerate && (
+                                            <Tooltip title="Moderation">
+                                                <IconButton size="small" aria-label="Moderation" disabled={moderating}
+                                                    onClick={(e) => setModMenuAnchor(e.currentTarget)}>
+                                                    <MoreVertIcon fontSize="small" />
+                                                </IconButton>
+                                            </Tooltip>
+                                        )}
                                     </>
                                 )}
                             </Stack>
@@ -304,32 +285,15 @@ export default function Post({ post, onUpdate, onDelete, onAddPoll, onAddOrder, 
                 </Grid>
                 <Divider sx={{ mt: 1 }} />                {/* Like / Dislike bar + Poll button */}
                 <Grid size={{ xs: 12 }}>
-                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                            <Tooltip title={voted === 'like' ? 'Gefällt mir entfernen' : 'Gefällt mir'}>
-                                <IconButton
-                                    size="small"
-                                    color={voted === 'like' ? 'primary' : 'default'}
-                                    onClick={() => handleVote('like')}
-                                >
-                                    {voted === 'like' ? <ThumbUpIcon /> : <ThumbUpOutlinedIcon />}
-                                </IconButton>
-                            </Tooltip>
-                            <Typography variant="body2" sx={{ minWidth: 20 }}>{formatNumber(likes)}</Typography>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 1 }}>
+                        <VoteButtons target="post" id={id} likes={post.likes} dislikes={post.dislikes} />
 
-                            <Tooltip title={voted === 'dislike' ? 'Gefällt mir nicht entfernen' : 'Gefällt mir nicht'}>
-                                <IconButton
-                                    size="small"
-                                    color={voted === 'dislike' ? 'error' : 'default'}
-                                    onClick={() => handleVote('dislike')}
-                                >
-                                    {voted === 'dislike' ? <ThumbDownIcon /> : <ThumbDownOutlinedIcon />}
-                                </IconButton>
-                            </Tooltip>
-                            <Typography variant="body2" sx={{ minWidth: 20 }}>{formatNumber(dislikes)}</Typography>
-                        </Stack>
-
-                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: 1, ml: 'auto' }}>
+                            {onQuote && auth.user && (
+                                <Button size="small" startIcon={<FormatQuoteIcon />} onClick={onQuote}>
+                                    Zitieren
+                                </Button>
+                            )}
                             {isCreatorOrAdmin && onAddPoll && (
                                 <Tooltip title="Umfrage hinzufügen">
                                     <Button
@@ -367,6 +331,49 @@ export default function Post({ post, onUpdate, onDelete, onAddPoll, onAddOrder, 
                     </Stack>
                 </Grid>
             </Grid>
+
+            <Menu
+                anchorEl={modMenuAnchor}
+                open={Boolean(modMenuAnchor)}
+                onClose={() => setModMenuAnchor(null)}
+                transformOrigin={{ horizontal: 'right', vertical: 'top' }}
+                anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+            >
+                <MenuItem onClick={() => handleModeration('pin', !post.pinned)}>
+                    <PushPinIcon fontSize="small" sx={{ mr: 1 }} />
+                    {post.pinned ? 'Nicht mehr anpinnen' : 'Im Thema anpinnen'}
+                </MenuItem>
+                <MenuItem onClick={() => handleModeration('lock', !post.locked)}>
+                    {post.locked ? <LockOpenIcon fontSize="small" sx={{ mr: 1 }} /> : <LockIcon fontSize="small" sx={{ mr: 1 }} />}
+                    {post.locked ? 'Entsperren' : 'Sperren (keine neuen Antworten)'}
+                </MenuItem>
+                <MenuItem onClick={openMoveDialog}>
+                    <DriveFileMoveIcon fontSize="small" sx={{ mr: 1 }} />
+                    In anderes Thema verschieben
+                </MenuItem>
+            </Menu>
+
+            <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} fullWidth maxWidth="sm">
+                <DialogTitle sx={{ fontWeight: 'bold' }}>Beitrag verschieben</DialogTitle>
+                <DialogContent>
+                    <DialogContentText sx={{ mb: 2 }}>
+                        Der Beitrag zieht mit allen Antworten, Umfragen und Bestellungen in das gewählte Thema um.
+                    </DialogContentText>
+                    <Autocomplete
+                        options={moveTopics}
+                        groupBy={(topic) => topic.categoryName ?? ''}
+                        getOptionLabel={(topic) => topic.topic}
+                        value={moveTarget}
+                        onChange={(_, value) => setMoveTarget(value)}
+                        renderInput={(params) => <TextField {...params} label="Ziel-Thema" autoFocus />}
+                        noOptionsText="Keine Themen"
+                    />
+                </DialogContent>
+                <DialogActions sx={{ p: 2 }}>
+                    <Button onClick={() => setMoveOpen(false)} color="inherit">Abbrechen</Button>
+                    <Button onClick={handleMove} variant="contained" disabled={!moveTarget || moderating}>Verschieben</Button>
+                </DialogActions>
+            </Dialog>
 
             {/* Custom Delete Confirmation Dialog */}
             <Dialog

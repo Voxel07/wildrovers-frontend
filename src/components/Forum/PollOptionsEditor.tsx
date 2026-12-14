@@ -15,6 +15,7 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import DateRangeIcon from '@mui/icons-material/DateRange';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import LinkIcon from '@mui/icons-material/Link';
 
 import PollDateGenerator from './PollDateGenerator';
 import { formatDateOptionLabel } from '../../helper/pollDates';
@@ -36,6 +37,8 @@ interface PollOptionsEditorProps {
  */
 export default function PollOptionsEditor({ value, onChange, allowReplace = true, autoFocus = false, canSetDeadline = true }: PollOptionsEditorProps) {
   const [generatorOpen, setGeneratorOpen] = useState(false);
+  // Options whose link field was opened; options that already have a link always show it.
+  const [linkFieldKeys, setLinkFieldKeys] = useState<number[]>([]);
   const { question, options, allowMultiple, anonymous } = value;
 
   const update = (changes: Partial<PollForm>) => onChange({ ...value, ...changes });
@@ -112,6 +115,16 @@ export default function PollOptionsEditor({ value, onChange, allowReplace = true
                 value={opt.optionText}
                 onChange={(e) => updateOption(opt.key, { optionText: e.target.value })}
               />
+              <Tooltip title="Link zu dieser Option">
+                <IconButton
+                  aria-label="Link zu dieser Option hinzufügen"
+                  size="small"
+                  color={opt.link.trim() || linkFieldKeys.includes(opt.key) ? 'primary' : 'default'}
+                  onClick={() => setLinkFieldKeys((keys) => (keys.includes(opt.key) ? keys : [...keys, opt.key]))}
+                >
+                  <LinkIcon />
+                </IconButton>
+              </Tooltip>
               <IconButton
                 aria-label="Option entfernen"
                 color="error"
@@ -122,6 +135,19 @@ export default function PollOptionsEditor({ value, onChange, allowReplace = true
                 <DeleteIcon />
               </IconButton>
             </Stack>
+            {(opt.link || linkFieldKeys.includes(opt.key)) && (
+              <TextField
+                placeholder="https://… (Link zu dieser Option, optional)"
+                type="url"
+                fullWidth
+                variant="outlined"
+                size="small"
+                value={opt.link}
+                onChange={(e) => updateOption(opt.key, { link: e.target.value })}
+                slotProps={{ htmlInput: { maxLength: POLL_LINK_MAX_LENGTH, 'aria-label': `Link zu Option ${index + 1}` } }}
+                sx={{ mt: 0.5, pr: 9 }}
+              />
+            )}
             {(opt.optionDate || opt.eventId) && (
               <Stack direction="row" spacing={1} sx={{ mt: 0.5, ml: 0.5 }}>
                 {opt.optionDate && (

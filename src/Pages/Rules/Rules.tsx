@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 // Mui
 import Container from '@mui/material/Container';
@@ -13,107 +14,97 @@ import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
 import InputAdornment from '@mui/material/InputAdornment';
 import IconButton from '@mui/material/IconButton';
+import MenuItem from '@mui/material/MenuItem';
+import Button from '@mui/material/Button';
+import Alert from '@mui/material/Alert';
+import Chip from '@mui/material/Chip';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Switch from '@mui/material/Switch';
+import CircularProgress from '@mui/material/CircularProgress';
 import GavelIcon from '@mui/icons-material/Gavel';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
+import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
+import EditNoteIcon from '@mui/icons-material/EditNote';
 
-const generalRules = [
-  {
-    title: 'Mindestalter',
-    text: '18 Jahre. Diese Grenze ist so gesetzt, da es vieles für uns einfacher macht. Zudem sind die meisten Großevents erst ab 18 Jahren zugänglich.'
-  },
-  {
-    title: 'Teamtarn',
-    text: 'A-TACS FG. Bei uns gibt es keine strikte Kleider- oder Ausrüstungsordnung. Grob gesagt, kann jeder spielen, wie er möchte (Schutzbrille ausgenommen). Wenn wir als Gruppe bei größeren Events unterwegs sind, ist es gewünscht, dass alle im Teamtarn auftreten. Auf kleineren Events oder frei organisierten Spielen ist es jedem freigestellt, was er anzieht.'
-  },
-  {
-    title: 'Spielstil',
-    text: 'Hauptsächlich sind wir auf von uns oder Freunden organisierten Spielen unterwegs, egal ob in Frankreich, Tschechien oder Österreich. Diese Spiele gehen dann meistens in Richtung Speedsoft. Wir sind aber auch sehr gerne auf großen Events wie der Beerzone oder Borderwar unterwegs. Dort passen wir uns den örtlichen Gegebenheiten an und arbeiten strategisch in großen Gruppen. Auch die Events der Airsofthelden besuchen wir regelmäßig (Miliz auf der DE oder Tschernobyl).'
-  },
-  {
-    title: 'Mitgliedsbeitrag',
-    text: 'Die Mitgliedschaft kostet bei uns 40 Euro pro Jahr. Dieser Betrag wird unter anderem für das Hosten der Webseite verwendet. Außerdem werden gemeinsame Feste und Investitionen aus der Teamkasse bezahlt.'
-  }
-];
+import api, { extractErrorMessage } from '../../helper/api';
+import { convertTimestamp, isModerator } from '../../helper/converter';
+import { diffRules, type DiffPart, type EntryDiff } from '../../helper/rulesDiff';
+import useAuth from '../../context/useAuth';
+import RulesEditor from '../../components/Rules/RulesEditor';
+import type { TeamRulesVersion } from '../../types';
 
-const bylaws = [
-  {
-    section: '§1 Name des Teams',
-    content: 'Das Team führt den Namen "Wild Rovers Württemberg".'
-  },
-  {
-    section: '§2 Zweck, Aufgabe',
-    content: [
-      'Das Team bezweckt die Ausübung des Softairsports auf gesichertem Gelände / Gebiet in Deutschland und/oder in anderen Ländern.',
-      'Der Zweck wird insbesondere verwirklicht durch die Errichtung eines Geländes zur Ausübung des taktischen Sports für Übungen und taktische Wettkämpfe. Das Team gibt allen deutschen und ausländischen Softairspielern die Möglichkeit, sich zu treffen und den Softairsport legal auszuüben.',
-      'Das Team ist selbstlos tätig; es verfolgt nicht in erster Linie eigenwirtschaftliche Zwecke. Mittel des Teams dürfen nur für satzungsmäßige Zwecke verwendet werden.'
-    ]
-  },
-  {
-    section: '§3 Erwerb der Mitgliedschaft',
-    content: 'Mitglied des Teams kann grundsätzlich jede natürliche Person werden, die das 18. Lebensjahr vollendet hat. Voraussetzung für den Erwerb der Mitgliedschaft ist eine Anwärterschaft (im Folgenden "Frischling" genannt). Der Vorstand entscheidet über die Aufnahme. Die Anwärterschaft dauert in der Regel vier Spiele im Beisein von mindestens einem Vorstandsmitglied.'
-  },
-  {
-    section: '§4 Beendigung der Mitgliedschaft',
-    content: 'Die Mitgliedschaft endet durch Tod, Ausschluss oder durch Austritt aus dem Team. Der Austritt erfolgt durch schriftliche Erklärung gegenüber dem Vorstand. Es gibt keine Kündigungsfristen, sofern alle dem Mitglied übertragenen Aufgaben erledigt sind.'
-  },
-  {
-    section: '§5 Aufnahmebeitrag, Mitgliedsbeitrag, Umlagen',
-    content: 'Von den Mitgliedern werden Jahresbeiträge (aktuell 40 Euro) erhoben. Zur Finanzierung besonderer Vorhaben können Umlagen erhoben werden. Die traditionelle Aufnahmegebühr beträgt einen Kasten Bier.'
-  },
-  {
-    section: '§6 Rechte und Pflichten der Mitglieder',
-    content: 'Die Mitglieder sind berechtigt, die Einrichtungen und Anlagen des Teams zu benutzen und an den Veranstaltungen teilzunehmen. Sie verpflichten sich zur Einhaltung der Ordnungsvorschriften und zur Förderung des gemeinsamen Teamzwecks.'
-  },
-  {
-    section: '§7 Organe des Teams',
-    content: 'Organe des Teams sind die Mitgliederversammlung und der Vorstand.'
-  },
-  {
-    section: '§8 Mitgliederversammlung',
-    content: 'In der Mitgliederversammlung hat jedes volljährige Mitglied eine Stimme. Stimmrechte sind nicht übertragbar. Die Versammlung entscheidet über Entlastung, Vorstandswahl, Satzungsänderungen und Mitgliedsbeiträge.'
-  },
-  {
-    section: '§9 Einberufung der Mitgliederversammlung',
-    content: 'Die Mitgliederversammlung wird vom Vorstand über das Forum der Internetpräsenz einberufen. Die Tagesordnung setzt der Vorstand fest.'
-  },
-  {
-    section: '§10 Beschlussfassung der Mitgliederversammlung',
-    content: 'Die Mitgliederversammlung fasst Beschlüsse mit einfacher Mehrheit der abgegebenen gültigen Stimmen. Zur Änderung des Regelwerks ist eine Mehrheit von 2/3 der abgegebenen gültigen Stimmen erforderlich.'
-  },
-  {
-    section: '§11 Vorstände',
-    content: 'Das Team hat drei gleichberechtigte Vorstände, von denen einer die Teamkasse verwaltet und ein weiterer die Schrift führt.'
-  },
-  {
-    section: '§12 Zuständigkeit des Vorstandes',
-    content: 'Der Vorstand führt die Geschäfte des Teams und setzt Beschlüsse der Mitgliederversammlung aus.'
-  },
-  {
-    section: '§13 Wahl und Amtsdauer des Vorstands',
-    content: 'Der Vorstand wird von der Mitgliederversammlung für die Dauer von zwei Jahren gewählt. Er bleibt bis zur Neuwahl im Amt.'
-  },
-  {
-    section: '§14 Auflösung des Teams',
-    content: 'Die Auflösung des Teams tritt erst dann ein, wenn kein einziges Mitglied mehr bereit ist, den Namen des Teams weiter zu repräsentieren.'
-  },
-  {
-    section: '§15 Neutralität',
-    content: 'Das Team als solches ist politisch neutral und betreibt diesbezüglich keinerlei Aktivitäten.'
-  },
-  {
-    section: '§16 Haftungsausschluss',
-    content: 'Die Wild Rovers übernehmen keinerlei Haftung im Falle von Beschädigungen oder Verletzungen von Personen oder Sachgegenständen im Rahmen des Spielbetriebs.'
-  },
-  {
-    section: '§17 Einhaltung der Satzung und der Spielregeln',
-    content: 'Jedes Mitglied und jeder Gastspieler hat sich an die Satzung sowie die Spielregeln auf den Spielfeldern zu halten.'
-  },
-  {
-    section: '§18 Beschluss und Inkrafttreten',
-    content: 'Dieses Regelwerk wurde am 14.12.2013 beschlossen und trat am 01.01.2014 in Kraft. Am 23.07.2019 wurde es überarbeitet und auf den aktuellen Teamnamen angepasst.'
-  }
-];
+const formatDate = (iso?: string | null) => (iso ? iso.split('-').reverse().join('.') : null);
+
+/** "Version 3 · Mitgliederversammlung 2027 · gültig ab 01.01.2027" */
+function versionLabel(v: TeamRulesVersion): string {
+  const from = formatDate(v.effectiveFrom);
+  return `Version ${v.versionNumber} · ${v.label}${from ? ` · gültig ab ${from}` : ''}`;
+}
+
+/** Text with additions (green) and removals (red, struck through). */
+function DiffText({ parts }: { parts: DiffPart[] }) {
+  return (
+    <>
+      {parts.map((part, i) => part.type === 'same' ? (
+        <span key={i}>{part.text}</span>
+      ) : (
+        <Box
+          key={i}
+          component={part.type === 'added' ? 'ins' : 'del'}
+          sx={part.type === 'added'
+            ? { bgcolor: 'rgba(102, 187, 106, 0.22)', color: '#a5d6a7', textDecoration: 'none', borderRadius: '2px', px: '2px' }
+            : { bgcolor: 'rgba(239, 83, 80, 0.2)', color: '#ef9a9a', textDecoration: 'line-through', borderRadius: '2px', px: '2px' }}
+        >
+          {part.text}
+        </Box>
+      ))}
+    </>
+  );
+}
+
+const STATUS_CHIP: Record<EntryDiff['status'], { label: string; color: 'success' | 'error' | 'warning' | 'default' } | null> = {
+  added: { label: 'Neu', color: 'success' },
+  removed: { label: 'Entfernt', color: 'error' },
+  changed: { label: 'Geändert', color: 'warning' },
+  unchanged: null,
+};
+
+function DiffEntries({ title, entries, onlyChanges }: { title: string; entries: EntryDiff[]; onlyChanges: boolean }) {
+  const shown = onlyChanges ? entries.filter(e => e.status !== 'unchanged') : entries;
+  return (
+    <Box sx={{ mb: 5 }}>
+      <Typography variant="h5" sx={{ fontWeight: 'bold', mb: 2 }}>{title}</Typography>
+      {shown.length === 0 ? (
+        <Typography color="text.secondary" sx={{ fontStyle: 'italic' }}>Keine Änderungen.</Typography>
+      ) : (
+        <Stack spacing={2}>
+          {shown.map((entry, i) => {
+            const chip = STATUS_CHIP[entry.status];
+            return (
+              <Paper key={`${entry.status}-${entry.heading}-${i}`} variant="outlined" sx={{
+                p: { xs: 2, md: 3 },
+                borderLeft: '4px solid',
+                borderLeftColor: entry.status === 'added' ? 'success.main' : entry.status === 'removed' ? 'error.main'
+                  : entry.status === 'changed' ? 'warning.main' : 'divider',
+              }}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1 }}>
+                  <Typography variant="subtitle1" color="primary.main" sx={{ fontWeight: 'bold' }}>
+                    <DiffText parts={entry.headingParts} />
+                  </Typography>
+                  {chip && <Chip size="small" label={chip.label} color={chip.color} variant="outlined" />}
+                </Stack>
+                <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                  <DiffText parts={entry.bodyParts} />
+                </Typography>
+              </Paper>
+            );
+          })}
+        </Stack>
+      )}
+    </Box>
+  );
+}
 
 function escapeRegExp(string: string): string {
   return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -151,31 +142,171 @@ function highlightText(text: string, highlight: string) {
 }
 
 export default function Rules() {
+  const { auth } = useAuth();
+  const [params, setParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState('');
+  const [versions, setVersions] = useState<TeamRulesVersion[]>([]);
+  // Loaded versions with their text, by number.
+  const [texts, setTexts] = useState<Record<number, TeamRulesVersion>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [onlyChanges, setOnlyChanges] = useState(true);
+  const [editorOpen, setEditorOpen] = useState(false);
 
+  const currentNumber = versions.find(v => v.current)?.versionNumber;
+  const selectedNumber = Number(params.get('version')) || currentNumber;
+  const compareMode = params.has('vergleich');
+  // Compared with the version before the selected one (the next one for the first version), unless
+  // another is chosen. Changes always read from the older to the newer version.
+  const defaultBase = versions.find(v => selectedNumber != null && v.versionNumber < selectedNumber)?.versionNumber
+    ?? [...versions].reverse().find(v => v.versionNumber !== selectedNumber)?.versionNumber;
+  const baseNumber = Number(params.get('vergleich')) || defaultBase;
+
+  const loadVersions = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    api.get<TeamRulesVersion[]>('/rules/versions')
+      .then(res => setVersions(res.data ?? []))
+      .catch(err => setError(extractErrorMessage(err)))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { loadVersions(); }, [loadVersions]);
+
+  // Loads the texts that are shown (the selected version and, when comparing, the base).
+  useEffect(() => {
+    for (const number of [selectedNumber, compareMode ? baseNumber : undefined]) {
+      if (number == null || texts[number]) continue;
+      api.get<TeamRulesVersion>(`/rules/versions/${number}`)
+        .then(res => setTexts(t => ({ ...t, [number]: res.data })))
+        .catch(err => setError(extractErrorMessage(err)));
+    }
+  }, [selectedNumber, baseNumber, compareMode, texts]);
+
+  const selected = selectedNumber != null ? texts[selectedNumber] : undefined;
+  const base = baseNumber != null ? texts[baseNumber] : undefined;
+  const [olderNumber, newerNumber] = (baseNumber ?? 0) < (selectedNumber ?? 0)
+    ? [baseNumber, selectedNumber] : [selectedNumber, baseNumber];
+  const diff = useMemo(() => {
+    if (!compareMode || !selected?.content || !base?.content) return null;
+    return selected.versionNumber > base.versionNumber
+      ? diffRules(base.content, selected.content)
+      : diffRules(selected.content, base.content);
+  }, [compareMode, selected, base]);
+
+  const setParam = (changes: Record<string, string | null>) => {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null) next.delete(key);
+      else next.set(key, value);
+    }
+    setParams(next, { replace: true });
+  };
+
+  const generalRules = selected?.content?.general ?? [];
+  const bylaws = selected?.content?.bylaws ?? [];
   const filteredBylaws = bylaws.filter(item => {
-    const sectionText = item.section.toLowerCase();
-    const contentText = Array.isArray(item.content)
-      ? item.content.join(' ').toLowerCase()
-      : item.content.toLowerCase();
     const query = searchQuery.toLowerCase();
-    return sectionText.includes(query) || contentText.includes(query);
+    return item.section.toLowerCase().includes(query) || item.paragraphs.join(' ').toLowerCase().includes(query);
   });
+
+  if (loading) {
+    return <Container sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress /></Container>;
+  }
 
   return (
     <Container maxWidth="md" sx={{ mt: 5, mb: 8, px: { xs: 1, md: 3 } }}>
 
       {/* Header Info */}
-      <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 3 }}>
+      <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", justifyContent: 'space-between', mb: 3, flexWrap: 'wrap', rowGap: 2 }}>
         <Typography variant="h3" component="h1" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
           Regeln & Satzung
         </Typography>
+        {isModerator(auth.roles) && selected?.content && (
+          <Button variant="outlined" startIcon={<EditNoteIcon />} onClick={() => setEditorOpen(true)}>
+            Neue Version
+          </Button>
+        )}
       </Stack>
 
-      <Typography variant="body1" color="text.secondary" sx={{ mb: 5 }}>
+      <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
         Hier findest du alle grundlegenden Vereinbarungen, Mitgliedskonditionen und das offizielle Regelwerk der Wild Rovers Württemberg.
       </Typography>
 
+      {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
+      {!error && versions.length === 0 && (
+        <Alert severity="info" sx={{ mb: 3 }}>Es wurde noch kein Regelwerk veröffentlicht.</Alert>
+      )}
+
+      {/* Version selection and comparison */}
+      {versions.length > 0 && (
+        <Paper variant="outlined" sx={{ p: 2, mb: 5 }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
+            <TextField select size="small" label="Version" value={selectedNumber ?? ''} sx={{ minWidth: 260, flex: 1 }}
+              onChange={e => setParam({ version: e.target.value === String(currentNumber) ? null : e.target.value, vergleich: compareMode ? '' : null })}>
+              {versions.map(v => (
+                <MenuItem key={v.versionNumber} value={v.versionNumber}>
+                  {versionLabel(v)}{v.current ? ' (aktuell)' : ''}
+                </MenuItem>
+              ))}
+            </TextField>
+            <Button
+              variant={compareMode ? 'contained' : 'outlined'}
+              startIcon={<CompareArrowsIcon />}
+              disabled={versions.length < 2}
+              onClick={() => setParam({ vergleich: compareMode ? null : '' })}
+            >
+              Änderungen anzeigen
+            </Button>
+          </Stack>
+          {selected && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+              Veröffentlicht am {convertTimestamp(selected.createdAt)}{selected.createdByName ? ` von ${selected.createdByName}` : ''}
+              {selected.changeNote ? ` — ${selected.changeNote}` : ''}
+            </Typography>
+          )}
+          {selected && !selected.current && (
+            <Alert severity="warning" sx={{ mt: 2 }} action={
+              <Button color="inherit" size="small" onClick={() => setParam({ version: null, vergleich: null })}>Zur aktuellen</Button>
+            }>
+              Du siehst eine ältere Version des Regelwerks.
+            </Alert>
+          )}
+          {compareMode && (
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 2, alignItems: { sm: 'center' } }}>
+              <TextField select size="small" label="Verglichen mit" value={baseNumber ?? ''} sx={{ minWidth: 260, flex: 1 }}
+                onChange={e => setParam({ vergleich: e.target.value })}>
+                {versions.filter(v => v.versionNumber !== selectedNumber).map(v => (
+                  <MenuItem key={v.versionNumber} value={v.versionNumber}>{versionLabel(v)}</MenuItem>
+                ))}
+              </TextField>
+              <FormControlLabel control={<Switch checked={onlyChanges} onChange={e => setOnlyChanges(e.target.checked)} />}
+                label="Nur Änderungen" />
+            </Stack>
+          )}
+        </Paper>
+      )}
+
+      {compareMode ? (
+        baseNumber == null ? (
+          <Alert severity="info">Es gibt keine andere Version zum Vergleichen.</Alert>
+        ) : !diff ? (
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>
+        ) : (
+          <>
+            <Alert severity={diff.changeCount ? 'info' : 'success'} sx={{ mb: 4 }}>
+              {diff.changeCount === 0
+                ? 'Die beiden Versionen sind gleich.'
+                : `${diff.changeCount} ${diff.changeCount === 1 ? 'Abschnitt' : 'Abschnitte'} geändert von Version ${olderNumber} zu Version ${newerNumber}.`}
+              {' '}<Box component="ins" sx={{ bgcolor: 'rgba(102,187,106,0.22)', color: '#a5d6a7', textDecoration: 'none', px: 0.5 }}>Hinzugefügt</Box>
+              {' '}<Box component="del" sx={{ bgcolor: 'rgba(239,83,80,0.2)', color: '#ef9a9a', px: 0.5 }}>Entfernt</Box>
+            </Alert>
+            <DiffEntries title="Allgemeine Infos" entries={diff.general} onlyChanges={onlyChanges} />
+            <DiffEntries title="Das Regelwerk" entries={diff.bylaws} onlyChanges={onlyChanges} />
+          </>
+        )
+      ) : selected?.content ? (
+        <>
       {/* General Rules (Card Grid) */}
       <Typography variant="h5" sx={{ fontWeight: 'bold', mb: 3 }}>
         Allgemeine Infos
@@ -196,7 +327,6 @@ export default function Rules() {
           </Grid>
         ))}
       </Grid>
-
       {/* Detailed Bylaws Section */}
       <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 3 }}>
         <GavelIcon color="primary" />
@@ -260,17 +390,11 @@ export default function Rules() {
                 {highlightText(item.section, searchQuery)}
               </Typography>
 
-              {Array.isArray(item.content) ? (
-                item.content.map((paragraph, pIdx) => (
-                  <Typography key={pIdx} variant="body2" sx={{ mb: pIdx < item.content.length - 1 ? 1.5 : 0, lineHeight: 1.6, color: 'text.secondary' }}>
-                    {highlightText(paragraph, searchQuery)}
-                  </Typography>
-                ))
-              ) : (
-                <Typography variant="body2" sx={{ lineHeight: 1.6, color: 'text.secondary' }}>
-                  {highlightText(item.content, searchQuery)}
+              {item.paragraphs.map((paragraph, pIdx) => (
+                <Typography key={pIdx} variant="body2" sx={{ mb: pIdx < item.paragraphs.length - 1 ? 1.5 : 0, lineHeight: 1.6, color: 'text.secondary' }}>
+                  {highlightText(paragraph, searchQuery)}
                 </Typography>
-              )}
+              ))}
 
               {idx < filteredBylaws.length - 1 && <Divider sx={{ mt: 4, borderColor: 'rgba(255,255,255,0.05)' }} />}
             </Box>
@@ -284,6 +408,25 @@ export default function Rules() {
         )}
       </Paper>
 
+        </>
+      ) : !error && versions.length > 0 ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>
+      ) : null}
+
+      {editorOpen && selected?.content && (
+        <RulesEditor
+          open
+          base={selected.content}
+          onClose={() => setEditorOpen(false)}
+          onPublished={(version) => {
+            setEditorOpen(false);
+            setTexts(t => ({ ...t, [version.versionNumber]: version }));
+            // Show what changed against the version it was based on.
+            setParam({ version: null, vergleich: selectedNumber != null ? String(selectedNumber) : '' });
+            loadVersions();
+          }}
+        />
+      )}
     </Container>
   );
 }
