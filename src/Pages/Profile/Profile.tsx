@@ -4,6 +4,10 @@ import api, { extractErrorMessage, apiUrl } from '../../helper/api';
 import { convertTimestamp } from '../../helper/converter';
 import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../../components/utils/AlertsManager';
+import { DateField } from '../../components/utils/DateFields';
+import { formatDate } from '../../helper/dateFormat';
+
+const formatIsoToday = () => new Date().toLocaleDateString('sv-SE');
 
 // Mui
 import Container from '@mui/material/Container';
@@ -923,18 +927,16 @@ export default function Profile() {
                       </Typography>
                       {!editMode ? (
                         <Typography variant="body1" sx={{ fontWeight: 'medium' }}>
-                          {profile.birthday ? new Date(profile.birthday).toLocaleDateString("de-DE") : 'Nicht hinterlegt'}
+                          {profile.birthday ? formatDate(profile.birthday) : 'Nicht hinterlegt'}
                         </Typography>
                       ) : (
-                        <TextField
+                        <DateField
                           name="birthday"
-                          type="date"
                           fullWidth
                           size="small"
-                          variant="outlined"
                           value={editData.birthday}
-                          onChange={handleEditChange}
-                          slotProps={{ inputLabel: { shrink: true } }}
+                          onChange={value => setEditData(data => ({ ...data, birthday: value }))}
+                          max={formatIsoToday()}
                           sx={{ mt: 1 }}
                         />
                       )}

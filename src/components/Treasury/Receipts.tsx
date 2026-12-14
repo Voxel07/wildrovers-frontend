@@ -24,6 +24,7 @@ import BrokenImageOutlinedIcon from '@mui/icons-material/BrokenImageOutlined';
 
 // Eigene
 import ConfirmDialog from '../utils/ConfirmDialog';
+import { formatDate } from '../../helper/dateFormat';
 
 /** A receipt (Beleg) of a booking, as listed by GET /treasury. The image is loaded separately. */
 export interface Receipt {
@@ -179,7 +180,7 @@ function ReceiptImage({ receipt, full = false }: { receipt: Receipt; full?: bool
     <Box
       component="img"
       src={url}
-      alt={`Beleg vom ${new Date(receipt.createdAt).toLocaleDateString('de-DE')}`}
+      alt={`Beleg vom ${formatDate(receipt.createdAt)}`}
       sx={full
         ? { display: 'block', maxWidth: '100%', maxHeight: '75vh', mx: 'auto', objectFit: 'contain' }
         : { display: 'block', width: '100%', height: '100%', objectFit: 'contain' }}
@@ -270,7 +271,7 @@ export function ReceiptsDialog({ entryId, title, receipts, canEdit, onClose, onC
           <Stack spacing={2} sx={{ mt: 1 }}>
             <ReceiptImage receipt={viewing} full />
             <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
-              Hochgeladen von {viewing.uploadedByName} am {new Date(viewing.createdAt).toLocaleDateString('de-DE')}
+              Hochgeladen von {viewing.uploadedByName} am {formatDate(viewing.createdAt)}
             </Typography>
           </Stack>
         ) : (

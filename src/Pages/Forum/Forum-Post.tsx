@@ -59,6 +59,7 @@ import { convertTimestamp, hasRequiredRole, isModerator } from '../../helper/con
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
 import ForumChips from '../../components/Forum/ForumChips';
 import type { AttendanceStatus, EventAttendance, ForumAnswer, ForumPost, WrEvent } from '../../types';
+import { formatEventRange } from '../../helper/dateFormat';
 
 interface FetchState {
   post: ForumPost | null;
@@ -553,36 +554,7 @@ export default function Forum_Post() {
             </Stack>
             <Collapse in={eventVisible}>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5, mt: 1 }}>
-                Ort: <strong>{associatedEvent.location}</strong> | Datum: <strong>{(() => {
-                  if (!associatedEvent.eventDate) return '';
-                  try {
-                    const start = new Date(associatedEvent.eventDate);
-                    let dateText = start.toLocaleDateString("de-DE", {
-                      day: '2-digit',
-                      month: '2-digit',
-                      year: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit'
-                    }) + ' Uhr';
-                    if (associatedEvent.eventEndDate) {
-                      const end = new Date(associatedEvent.eventEndDate);
-                      if (start.toDateString() === end.toDateString()) {
-                        dateText += ' bis ' + end.toLocaleTimeString("de-DE", { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
-                      } else {
-                        dateText += ' bis ' + end.toLocaleDateString("de-DE", {
-                          day: '2-digit',
-                          month: '2-digit',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        }) + ' Uhr';
-                      }
-                    }
-                    return dateText;
-                  } catch (e) {
-                    return associatedEvent.eventDate;
-                  }
-                })()}</strong>
+                Ort: <strong>{associatedEvent.location}</strong> | Datum: <strong>{formatEventRange(associatedEvent.eventDate, associatedEvent.eventEndDate)}</strong>
               </Typography>
 
               {associatedEvent.reusesForumPost && associatedEvent.description && <ForumContent html={associatedEvent.description} />}

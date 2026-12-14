@@ -329,6 +329,9 @@ export interface TeamRulesVersion {
   effectiveFrom?: string | null;
   createdAt: number;
   createdByName?: string | null;
+  /** Last edit after publishing (epoch ms); null if never edited. */
+  updatedAt?: number | null;
+  updatedByName?: string | null;
   /** The version in force (the newest). */
   current: boolean;
   content?: TeamRulesContent;

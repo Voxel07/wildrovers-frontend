@@ -8,6 +8,7 @@ import AddIcon from '@mui/icons-material/Add';
 import LinkIcon from '@mui/icons-material/Link';
 import { packingMatches, packingPrice, packingTotal } from '../../helper/packing';
 import type { InventoryFields, InventoryItem, MaterialSetGroup, PackingTemplate, PackingTemplateItem } from '../../helper/packing';
+import { DateField } from '../../components/utils/DateFields';
 
 const quantityInput = { min: 1, max: 9999, step: 1 };
 const priceInput = { min: 0, max: 9999999999.999999, step: 0.000001 };
@@ -53,9 +54,8 @@ export function InventoryForm({ item, busy, onClose, onSave }: FormActions & {
             <TextField label="Kaufort" value={values.purchaseLocation ?? ''}
               onChange={e => update({ purchaseLocation: e.target.value })} slotProps={{ htmlInput: { maxLength: 200 } }} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField fullWidth type="date" label="Kaufdatum" value={values.purchaseDate ?? ''}
-                onChange={e => update({ purchaseDate: e.target.value || null })}
-                slotProps={{ inputLabel: { shrink: true } }} />
+              <DateField fullWidth label="Kaufdatum" value={values.purchaseDate}
+                onChange={value => update({ purchaseDate: value || null })} />
               <TextField fullWidth type="number" label="Stückpreis (€)" value={values.unitPrice ?? ''}
                 onChange={e => update({ unitPrice: e.target.value === '' ? null : Number(e.target.value), purchasePrice: null })}
                 slotProps={{ htmlInput: priceInput }} />

@@ -21,6 +21,7 @@ import PollDateGenerator from './PollDateGenerator';
 import { formatDateOptionLabel } from '../../helper/pollDates';
 import { filledOptions, makePollOption, POLL_LINK_MAX_LENGTH, pollToday, type PollForm, type PollOptionForm } from '../../helper/pollForm';
 import type { GeneratedDateOption } from '../../helper/pollDates';
+import { DateField } from '../utils/DateFields';
 
 interface PollOptionsEditorProps {
   value: PollForm;
@@ -192,14 +193,14 @@ export default function PollOptionsEditor({ value, onChange, allowReplace = true
           <MenuItem value="date">An einem festen Datum</MenuItem>
         </TextField>
         {value.closingDate !== null && (
-          <TextField
-            type="date"
+          <DateField
             label="Letzter Tag der Abstimmung"
             helperText="Abstimmung bis zum Ende des Tages (Europe/Berlin)"
             value={value.closingDate}
-            onChange={e => update({ closingDate: e.target.value })}
+            onChange={closingDate => update({ closingDate })}
             disabled={!canSetDeadline}
-            slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: pollToday() } }}
+            min={pollToday()}
+            required
           />
         )}
       </Stack>

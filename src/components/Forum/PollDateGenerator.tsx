@@ -14,6 +14,7 @@ import Typography from '@mui/material/Typography';
 import Alert from '@mui/material/Alert';
 
 import { generateDateOptions, MAX_POLL_OPTIONS, toIsoDate, WEEKDAYS, type GeneratedDateOption } from '../../helper/pollDates';
+import { DateField } from '../utils/DateFields';
 
 interface PollDateGeneratorProps {
   /** Options with text that are already in the poll (for the limit check when appending). */
@@ -65,13 +66,12 @@ export default function PollDateGenerator({ existingCount, allowReplace, onApply
       </Typography>
 
       <Stack spacing={2}>
-        <TextField
+        <DateField
           label="Ab Datum"
-          type="date"
           size="small"
           value={startDate}
-          onChange={(e) => setStartDate(e.target.value)}
-          slotProps={{ inputLabel: { shrink: true } }}
+          onChange={setStartDate}
+          required
           sx={{ maxWidth: 220 }}
         />
 
@@ -133,13 +133,13 @@ export default function PollDateGenerator({ existingCount, allowReplace, onApply
               sx={{ maxWidth: 220 }}
             />
           ) : (
-            <TextField
+            <DateField
               label="Bis einschließlich"
-              type="date"
               size="small"
               value={untilDate}
-              onChange={(e) => setUntilDate(e.target.value)}
-              slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: startDate } }}
+              onChange={setUntilDate}
+              min={startDate}
+              required
               sx={{ maxWidth: 220 }}
             />
           )}

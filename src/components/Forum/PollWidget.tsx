@@ -43,6 +43,7 @@ import EventFormDialog, { type EventFormValues } from '../Events/EventFormDialog
 import ConfirmDialog from '../utils/ConfirmDialog';
 import { pollFromServer, pollToday, safePollLink, toPollPayload, validatePoll } from '../../helper/pollForm';
 import { formatDateOptionLabel } from '../../helper/pollDates';
+import { formatDate } from '../../helper/dateFormat';
 
 /** Event title limit of the backend (Event.title, @Size max 200). */
 const EVENT_TITLE_MAX = 200;
@@ -368,7 +369,7 @@ export default function PollWidget(props: PollWidgetProps) {
           <Chip
             size="small"
             variant="outlined"
-            label={closed ? 'Umfrage beendet' : `Abstimmung bis ${poll.closingDate?.split('-').reverse().join('.')}`}
+            label={closed ? 'Umfrage beendet' : `Abstimmung bis ${formatDate(poll.closingDate)}`}
             sx={{ mb: 2 }}
           />
         )}

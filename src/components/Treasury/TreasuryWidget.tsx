@@ -38,7 +38,9 @@ import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternate
 import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../utils/AlertsManager';
 import ConfirmDialog from '../utils/ConfirmDialog';
+import { DateField } from '../utils/DateFields';
 import { ReceiptChip, ReceiptPicker, ReceiptsDialog, uploadReceipts, type Receipt } from './Receipts';
+import { formatDateTime } from '../../helper/dateFormat';
 
 type Direction = 'IN' | 'OUT' | 'TRANSFER';
 type Account = 'BANK' | 'PAYPAL';
@@ -525,7 +527,7 @@ const EntryRow = ({ entry, canEdit, onEdit, onDelete, onReceipts }: {
         <Typography variant="caption" color="text.secondary">
           Gebucht von {entry.recordedByName}
           {entry.updatedByName && entry.updatedAt && (
-            <Tooltip title={new Date(entry.updatedAt).toLocaleString('de-DE')}>
+            <Tooltip title={formatDateTime(entry.updatedAt)}>
               <span> · geändert von {entry.updatedByName}</span>
             </Tooltip>
           )}
@@ -728,18 +730,16 @@ const EntryDialog = ({ entry, onClose, onSaved, recorder }: EntryDialogProps) =>
               autoFocus
               fullWidth
             />
-            <TextField
+            <DateField
               label="Datum"
-              type="date"
               value={date}
-              onChange={(e) => {
-                setDate(e.target.value);
-                if (!feeYearTouched && e.target.value) {
-                  setFeeYear(e.target.value.slice(0, 4));
-                  suggestDescription(category, e.target.value.slice(0, 4));
+              onChange={(value) => {
+                setDate(value);
+                if (!feeYearTouched && value) {
+                  setFeeYear(value.slice(0, 4));
+                  suggestDescription(category, value.slice(0, 4));
                 }
               }}
-              slotProps={{ inputLabel: { shrink: true } }}
               helperText=" "
               required
               fullWidth

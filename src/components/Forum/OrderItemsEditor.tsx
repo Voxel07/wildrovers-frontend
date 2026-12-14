@@ -13,6 +13,7 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import DeleteIcon from '@mui/icons-material/Delete';
 
 import { POLL_LINK_MAX_LENGTH, pollToday } from '../../helper/pollForm';
+import { DateField } from '../utils/DateFields';
 import {
   makeOrderItem, MAX_ORDER_ITEMS, moveOrderItem, ORDER_DESCRIPTION_MAX, ORDER_ITEM_NAME_MAX, ORDER_TITLE_MAX,
   type OrderForm, type OrderItemForm,
@@ -166,13 +167,13 @@ export default function OrderItemsEditor({ value, onChange, autoFocus = false }:
             <MenuItem value="date">An einem festen Datum</MenuItem>
           </TextField>
           {value.closingDate !== null && (
-            <TextField
-              type="date"
+            <DateField
               label="Letzter Tag zum Eintragen"
               helperText="Eintragen bis zum Ende des Tages (Europe/Berlin)"
               value={value.closingDate}
-              onChange={(e) => update({ closingDate: e.target.value })}
-              slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: pollToday() } }}
+              onChange={(closingDate) => update({ closingDate })}
+              min={pollToday()}
+              required
             />
           )}
         </Stack>

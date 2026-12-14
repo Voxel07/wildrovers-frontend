@@ -19,12 +19,15 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 
 import api, { extractErrorMessage } from '../../helper/api';
 import { AlertsContext } from '../utils/AlertsManager';
+import { DateField } from '../utils/DateFields';
 import type { TeamRulesContent, TeamRulesVersion } from '../../types';
 
 interface RulesEditorProps {
   open: boolean;
   /** Text the new version starts from (normally the current version). */
   base: TeamRulesContent;
+  /** When given, this published version is corrected in place instead of adding a new one. */
+  editing?: TeamRulesVersion;
   onClose: () => void;
   onPublished: (version: TeamRulesVersion) => void;
 }
@@ -46,14 +49,14 @@ function move<T>(list: T[], index: number, delta: number): T[] {
 }
 
 /**
- * Writes a new version of the team rules (Vorstand/Admin). Published versions cannot be changed;
- * saving here always adds a version, which then becomes the current one.
+ * Writes a new version of the team rules (Vorstand/Admin), which then becomes the current one, or
+ * with {@code editing} corrects a published version in place (same number, the edit is recorded).
  */
-export default function RulesEditor({ open, base, onClose, onPublished }: RulesEditorProps) {
+export default function RulesEditor({ open, base, editing, onClose, onPublished }: RulesEditorProps) {
   const alertsManagerRef = use(AlertsContext);
-  const [label, setLabel] = useState('');
-  const [changeNote, setChangeNote] = useState('');
-  const [effectiveFrom, setEffectiveFrom] = useState('');
+  const [label, setLabel] = useState(editing?.label ?? '');
+  const [changeNote, setChangeNote] = useState(editing?.changeNote ?? '');
+  const [effectiveFrom, setEffectiveFrom] = useState(editing?.effectiveFrom ?? '');
   const [general, setGeneral] = useState<GeneralRow[]>(() =>
     base.general.map(r => ({ key: nextKey++, title: r.title, text: r.text })));
   const [bylaws, setBylaws] = useState<BylawRow[]>(() =>
@@ -73,7 +76,7 @@ export default function RulesEditor({ open, base, onClose, onPublished }: RulesE
     }
     setSaving(true);
     setError(null);
-    api.post<TeamRulesVersion>('/rules/versions', {
+    const body = {
       label: label.trim(),
       changeNote: changeNote.trim() || null,
       effectiveFrom: effectiveFrom || null,
@@ -81,9 +84,14 @@ export default function RulesEditor({ open, base, onClose, onPublished }: RulesE
         general: general.map(r => ({ title: r.title.trim(), text: r.text.trim() })),
         bylaws: bylaws.map(b => ({ section: b.section.trim(), paragraphs: toParagraphs(b.text) })),
       },
-    })
+    };
+    (editing
+      ? api.put<TeamRulesVersion>(`/rules/versions/${editing.versionNumber}`, body)
+      : api.post<TeamRulesVersion>('/rules/versions', body))
       .then(res => {
-        alertsManagerRef.current?.showAlert('success', `Version ${res.data.versionNumber} veröffentlicht`);
+        alertsManagerRef.current?.showAlert('success', editing
+          ? `Version ${res.data.versionNumber} gespeichert`
+          : `Version ${res.data.versionNumber} veröffentlicht`);
         onPublished(res.data);
       })
       .catch(err => setError(extractErrorMessage(err)))
@@ -106,17 +114,26 @@ export default function RulesEditor({ open, base, onClose, onPublished }: RulesE
 
   return (
     <Dialog open={open} onClose={saving ? undefined : onClose} fullWidth maxWidth="md" scroll="paper">
-      <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>Neue Version des Regelwerks</DialogTitle>
+      <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>
+        {editing ? `Version ${editing.versionNumber} bearbeiten` : 'Neue Version des Regelwerks'}
+      </DialogTitle>
       <DialogContent dividers>
-        <Alert severity="info" sx={{ mb: 3 }}>
-          Veröffentlichte Versionen bleiben unverändert. Die neue Version wird sofort die aktuelle; alle sehen,
-          was sich gegenüber der vorherigen geändert hat.
-        </Alert>
+        {editing ? (
+          <Alert severity="warning" sx={{ mb: 3 }}>
+            Du änderst eine veröffentlichte Version direkt; der bisherige Text dieser Version geht dabei verloren.
+            Das ist für Korrekturen gedacht (z. B. Tippfehler). Für inhaltliche Änderungen veröffentliche besser
+            eine neue Version, damit die Änderungen nachvollziehbar bleiben.
+          </Alert>
+        ) : (
+          <Alert severity="info" sx={{ mb: 3 }}>
+            Veröffentlichte Versionen bleiben erhalten. Die neue Version wird sofort die aktuelle; alle sehen,
+            was sich gegenüber der vorherigen geändert hat.
+          </Alert>
+        )}
         <Stack spacing={2} sx={{ mb: 4 }}>
           <TextField label="Name der Version" required value={label} onChange={e => setLabel(e.target.value)}
             placeholder="z. B. Mitgliederversammlung 2027" slotProps={{ htmlInput: { maxLength: 200 } }} />
-          <TextField label="Gültig ab" type="date" value={effectiveFrom} onChange={e => setEffectiveFrom(e.target.value)}
-            slotProps={{ inputLabel: { shrink: true } }} sx={{ maxWidth: 220 }} />
+          <DateField label="Gültig ab" value={effectiveFrom} onChange={setEffectiveFrom} sx={{ maxWidth: 220 }} />
           <TextField label="Was hat sich geändert? (optional)" multiline minRows={2} value={changeNote}
             onChange={e => setChangeNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 2000 } }} />
         </Stack>
@@ -170,7 +187,9 @@ export default function RulesEditor({ open, base, onClose, onPublished }: RulesE
       <DialogActions sx={{ p: 2 }}>
         <Button onClick={onClose} color="inherit" disabled={saving}>Abbrechen</Button>
         <Button onClick={handlePublish} variant="contained" disabled={saving}>
-          {saving ? 'Wird veröffentlicht…' : 'Version veröffentlichen'}
+          {editing
+            ? (saving ? 'Wird gespeichert…' : 'Änderungen speichern')
+            : (saving ? 'Wird veröffentlicht…' : 'Version veröffentlichen')}
         </Button>
       </DialogActions>
     </Dialog>

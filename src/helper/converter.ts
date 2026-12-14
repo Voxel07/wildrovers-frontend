@@ -1,17 +1,13 @@
-/** Formats a timestamp in German notation; a missing value formats the current time, as Intl does. */
-export function convertTimestamp(ts: number | Date | null | undefined, short = false): string {
-  let options: Intl.DateTimeFormatOptions
-  if (short)
-  {
-    options = { year: 'numeric', month: 'numeric', day: 'numeric'};
-  }
-  else{
-    options = { year: 'numeric', month: 'numeric', day: 'numeric',
-    hour: 'numeric', minute: 'numeric', second: 'numeric' };
-  }
+import { formatDate, formatDateTime } from './dateFormat';
 
-    return Intl.DateTimeFormat('de-DE',options).format(ts as number | Date | undefined)
-  }
+/**
+ * Formats a timestamp as dd.MM.yyyy, HH:mm:ss (24 hours), or dd.MM.yyyy with {@code short};
+ * a missing value formats the current time.
+ */
+export function convertTimestamp(ts: number | Date | null | undefined, short = false): string {
+  const value = ts ?? Date.now();
+  return short ? formatDate(value) : formatDateTime(value, true);
+}
 
 export function formatNumber(number: number): string {
   return Intl.NumberFormat('en',

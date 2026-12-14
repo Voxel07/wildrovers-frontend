@@ -10,8 +10,9 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { DateTimeField } from '../utils/DateFields';
 
-/** Form fields; dates as datetime-local values (yyyy-MM-ddThh:mm). */
+/** Form fields; dates as yyyy-MM-ddTHH:mm (shown as dd.MM.yyyy HH:mm). */
 export interface EventFormValues {
   title: string;
   description: string;
@@ -107,26 +108,21 @@ export default function EventFormDialog({ open, onClose, onSaved, eventId, initi
               onChange={handleChange}
               required
             />
-            <TextField
+            <DateTimeField
               name="eventDate"
               label="Datum & Uhrzeit"
-              type="datetime-local"
               fullWidth
-              variant="outlined"
               value={formData.eventDate}
-              onChange={handleChange}
-              slotProps={{ inputLabel: { shrink: true } }}
+              onChange={value => setFormData(data => ({ ...data, eventDate: value }))}
               required
             />
-            <TextField
+            <DateTimeField
               name="eventEndDate"
               label="Enddatum & Endzeit (optional)"
-              type="datetime-local"
               fullWidth
-              variant="outlined"
-              value={formData.eventEndDate || ''}
-              onChange={handleChange}
-              slotProps={{ inputLabel: { shrink: true } }}
+              value={formData.eventEndDate}
+              min={formData.eventDate || undefined}
+              onChange={value => setFormData(data => ({ ...data, eventEndDate: value }))}
             />
             <TextField
               name="location"

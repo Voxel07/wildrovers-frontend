@@ -53,6 +53,7 @@ import {
   formatCents, formatPrice, MAX_ORDER_QUANTITY, memberSummaries, orderFromServer, orderTotals,
   shoppingListText, toOrderPayload, validateOrder, type PaymentStatus,
 } from '../../helper/orderForm';
+import { formatDate } from '../../helper/dateFormat';
 
 const PAYMENT: Record<PaymentStatus, { label: string; color: 'success' | 'warning' | 'default' }> = {
   PAID: { label: 'Bezahlt', color: 'success' },
@@ -73,7 +74,7 @@ interface Member {
   role: string;
 }
 
-const isoDay = (iso: string) => iso.split('-').reverse().join('.');
+const isoDay = (iso: string) => formatDate(iso) || iso;
 
 interface OrderWidgetProps {
   order: CollectiveOrder;

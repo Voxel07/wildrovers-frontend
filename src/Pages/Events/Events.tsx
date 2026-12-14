@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import useAuth from '../../context/useAuth';
 import api, { extractErrorMessage } from '../../helper/api';
+import { formatDate, formatDateTime, formatTime, toDate } from '../../helper/dateFormat';
 import { hasRequiredRole, isModerator } from '../../helper/converter';
 import EventFormDialog, { type EventFormValues } from '../../components/Events/EventFormDialog';
 import PackingProgressBorder from '../../components/Events/PackingProgressBorder';
@@ -172,7 +173,7 @@ export default function Events() {
   };
 
   const handleOpenEdit = (event: WrEvent) => {
-    // LocalDateTime string to the datetime-local format (YYYY-MM-DDThh:mm)
+    // LocalDateTime string to the form's format (yyyy-MM-ddTHH:mm)
     setModal(m => ({
       open: true,
       eventId: event.id,
@@ -246,52 +247,19 @@ export default function Events() {
       });
   };
 
+  /** "05.03.2027" and "09:30 – 18:00 Uhr" (or "09:30 Uhr bis 06.03.2027, 18:00 Uhr"). */
   const parseEventDate = (startDateStr: string | null | undefined, endDateStr: string | null | undefined) => {
-    if (!startDateStr) return { dateTextOnly: '', timeTextOnly: '' };
-    try {
-      const start = new Date(startDateStr);
-      const dateTextOnly = start.toLocaleDateString("de-DE", {
-        day: '2-digit',
-        month: 'short'
-      });
-      let timeTextOnly = start.toLocaleDateString("de-DE", {
-        year: 'numeric'
-      }) + ', ' + start.toLocaleTimeString("de-DE", {
-        hour: '2-digit',
-        minute: '2-digit'
-      }) + ' Uhr';
-
-      if (endDateStr) {
-        const end = new Date(endDateStr);
-        if (start.toDateString() === end.toDateString()) {
-          timeTextOnly = start.toLocaleDateString("de-DE", {
-            year: 'numeric'
-          }) + ', ' + start.toLocaleTimeString("de-DE", {
-            hour: '2-digit',
-            minute: '2-digit'
-          }) + ' - ' + end.toLocaleTimeString("de-DE", {
-            hour: '2-digit',
-            minute: '2-digit'
-          }) + ' Uhr';
-        } else {
-          const endDayText = end.toLocaleDateString("de-DE", {
-            day: '2-digit',
-            month: 'short'
-          });
-          const endYearText = end.toLocaleDateString("de-DE", {
-            year: 'numeric'
-          }) + ', ' + end.toLocaleTimeString("de-DE", {
-            hour: '2-digit',
-            minute: '2-digit'
-          }) + ' Uhr';
-
-          timeTextOnly = `${start.toLocaleTimeString("de-DE", { hour: '2-digit', minute: '2-digit' })} Uhr bis ${endDayText} ${endYearText}`;
-        }
-      }
-      return { dateTextOnly, timeTextOnly };
-    } catch (e) {
-      return { dateTextOnly: startDateStr, timeTextOnly: '' };
+    const start = toDate(startDateStr);
+    if (!start) return { dateTextOnly: startDateStr ?? '', timeTextOnly: '' };
+    const dateTextOnly = formatDate(start);
+    const end = toDate(endDateStr);
+    let timeTextOnly = `${formatTime(start)} Uhr`;
+    if (end && start.toDateString() === end.toDateString()) {
+      timeTextOnly = `${formatTime(start)} – ${formatTime(end)} Uhr`;
+    } else if (end) {
+      timeTextOnly = `${formatTime(start)} Uhr bis ${formatDateTime(end)} Uhr`;
     }
+    return { dateTextOnly, timeTextOnly };
   };
 
   const participantEvent = participantDetails?.id === participantEventId ? participantDetails : null;

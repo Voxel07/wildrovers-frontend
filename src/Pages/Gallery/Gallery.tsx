@@ -1,5 +1,6 @@
 import { useState, useEffect, useReducer, use, type ChangeEvent, type FormEvent } from 'react';
 import { AlertsContext } from '../../components/utils/AlertsManager';
+import { DateField } from '../../components/utils/DateFields';
 import useAuth from '../../context/useAuth';
 import api, { extractErrorMessage } from '../../helper/api';
 import { isModerator } from '../../helper/converter';
@@ -35,6 +36,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import PersonIcon from '@mui/icons-material/Person';
 import WarningIcon from '@mui/icons-material/Warning';
+import { formatDate } from '../../helper/dateFormat';
 
 interface AlbumForm {
   title: string;
@@ -264,15 +266,6 @@ export default function Gallery() {
       });
   };
 
-  const formatDate = (dateStr: string | null | undefined) => {
-    if (!dateStr) return '';
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString("de-DE", { day: '2-digit', month: '2-digit', year: 'numeric' });
-    } catch (e) {
-      return dateStr;
-    }
-  };
 
   return (
     <Box sx={{ bgcolor: 'background.default', minHeight: '100vh', py: { xs: 4, md: 8 } }}>
@@ -520,15 +513,12 @@ export default function Gallery() {
                 placeholder="https://..."
                 required
               />
-              <TextField
+              <DateField
                 name="date"
                 label="Datum"
-                type="date"
                 fullWidth
-                variant="outlined"
                 value={formData.date}
-                onChange={handleChange}
-                slotProps={{ inputLabel: { shrink: true } }}
+                onChange={value => dispatchModal({ type: 'SET_FORM_DATA', payload: { ...formData, date: value } })}
                 required
               />
               <TextField

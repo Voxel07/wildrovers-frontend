@@ -16,6 +16,7 @@
     "@hookform/resolvers": "^7.0.16",
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
+    "@mui/x-date-pickers": "^9.19.0",
     "@openobserve/browser-logs": "^0.4.3",
     "@openobserve/browser-rum": "^0.4.3",
     "axios": "^1.22.0",

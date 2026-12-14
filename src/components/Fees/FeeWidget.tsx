@@ -32,6 +32,8 @@ import AddCircleOutlineOutlinedIcon from '@mui/icons-material/AddCircleOutlineOu
 
 // Eigene
 import { AlertsContext } from '../utils/AlertsManager';
+import { DateField } from '../utils/DateFields';
+import { formatDate } from '../../helper/dateFormat';
 
 type Account = 'BANK' | 'PAYPAL';
 type Status = 'PAID' | 'PENDING' | 'REJECTED' | 'OPEN';
@@ -90,12 +92,9 @@ const STATUS: Record<Status, { label: string; color: 'success' | 'warning' | 'er
 };
 
 const euro = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
-const day = (ms: number) => new Date(ms).toLocaleDateString('de-DE');
-/** "2026-03-04" → "4.3.2026", like {@link day}. */
-function isoDay(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return y && m && d ? new Date(y, m - 1, d).toLocaleDateString('de-DE') : iso;
-}
+const day = (ms: number) => formatDate(ms);
+/** "2026-03-04" → "04.03.2026", like {@link day}. */
+const isoDay = (iso: string) => formatDate(iso) || iso;
 function todayIso(): string {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -446,12 +445,11 @@ function ClaimDialog({ year, amount, current, onClose, onSubmit }: {
         Melde hier, dass du {euro.format(amount)} bezahlt hast. Der Vorstand prüft den Eingang und bestätigt die Zahlung.
       </Typography>
       <AccountField label="Wohin hast du bezahlt?" value={account} onChange={setAccount} />
-      <TextField
+      <DateField
         label="Bezahlt am"
-        type="date"
         value={paidOn}
-        onChange={(e) => setPaidOn(e.target.value)}
-        slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: todayIso() } }}
+        onChange={setPaidOn}
+        max={todayIso()}
         required
         fullWidth
       />
@@ -499,12 +497,10 @@ function ApproveDialog({ year, amount, member, onClose, onSubmit }: {
           required
           fullWidth
         />
-        <TextField
+        <DateField
           label="Eingang am"
-          type="date"
           value={date}
-          onChange={(e) => setDate(e.target.value)}
-          slotProps={{ inputLabel: { shrink: true } }}
+          onChange={setDate}
           required
           fullWidth
         />

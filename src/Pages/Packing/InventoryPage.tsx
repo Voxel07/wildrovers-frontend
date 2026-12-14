@@ -13,6 +13,7 @@ import type { InventoryFields, InventoryItem, PackingTemplate } from '../../help
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import ConfirmDialog from '../../components/utils/ConfirmDialog';
 import { InventoryForm, TemplateForm } from './PackingForms';
+import { formatDate } from '../../helper/dateFormat';
 
 type Kind = 'inventory' | 'templates' | 'assemblies';
 type CatalogItem = InventoryItem | PackingTemplate;
@@ -203,7 +204,7 @@ export default function InventoryPage() {
                 {inventoryDetail.purchasePrice != null && inventoryDetail.unitPrice == null && <>
                   <dt>Erfasster Kaufpreis</dt><dd>{packingPrice(inventoryDetail.purchasePrice)}</dd>
                 </>}
-                <dt>Kaufdatum</dt><dd>{inventoryDetail.purchaseDate?.split('-').reverse().join('.') || '—'}</dd>
+                <dt>Kaufdatum</dt><dd>{formatDate(inventoryDetail.purchaseDate) || '—'}</dd>
                 <dt>Kaufort</dt><dd>{inventoryDetail.purchaseLocation || '—'}</dd>
               </Box>
             )}

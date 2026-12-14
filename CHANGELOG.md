@@ -31,7 +31,12 @@ moderation, search, mention suggestions and team rules.
 - Team rules are versioned: the page shows only the current version. "Änderungen anzeigen"
   compares it with the version before, or any two versions with each other, word by word (added,
   removed, changed sections; optionally only the changes). Vorstand and Admins publish new
-  versions with "Neue Version", starting from the current text.
+  versions with "Neue Version", starting from the current text, and correct a published version
+  in place with "Bearbeiten" (the version shows when and by whom it was last edited).
+- Dates and times are shown as dd.MM.yyyy and 24-hour HH:mm everywhere, whatever the browser's
+  language. All date inputs (events, polls, orders, fees, treasury, gallery, profile, inventory,
+  team rules) use German date pickers (`@mui/x-date-pickers`) instead of the browser's own, which
+  showed mm/dd/yyyy and AM/PM in English browsers.
 
 ### Fixed
 - Forum on phones: the post page no longer gets wider than the screen. Text written with the

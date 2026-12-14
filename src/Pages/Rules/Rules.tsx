@@ -26,6 +26,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import EditNoteIcon from '@mui/icons-material/EditNote';
+import EditIcon from '@mui/icons-material/Edit';
 import CloseIcon from '@mui/icons-material/Close';
 
 import api, { extractErrorMessage } from '../../helper/api';
@@ -34,8 +35,8 @@ import { diffRules, type DiffPart, type EntryDiff } from '../../helper/rulesDiff
 import useAuth from '../../context/useAuth';
 import RulesEditor from '../../components/Rules/RulesEditor';
 import type { TeamRulesVersion } from '../../types';
+import { formatDate } from '../../helper/dateFormat';
 
-const formatDate = (iso?: string | null) => (iso ? iso.split('-').reverse().join('.') : null);
 
 /** "Version 3 · Mitgliederversammlung 2027 · gültig ab 01.01.2027" */
 function versionLabel(v: TeamRulesVersion): string {
@@ -152,7 +153,8 @@ export default function Rules() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [onlyChanges, setOnlyChanges] = useState(true);
-  const [editorOpen, setEditorOpen] = useState(false);
+  // 'new' writes a new version from the shown one; 'edit' corrects the shown version in place.
+  const [editorMode, setEditorMode] = useState<'new' | 'edit' | null>(null);
 
   const currentNumber = versions.find(v => v.current)?.versionNumber;
   // By default only the current version is shown. With ?vergleich the changes between two versions
@@ -225,9 +227,14 @@ export default function Rules() {
           Regeln & Satzung
         </Typography>
         {isModerator(auth.roles) && !compareMode && selected?.content && (
-          <Button variant="outlined" startIcon={<EditNoteIcon />} onClick={() => setEditorOpen(true)}>
-            Neue Version
-          </Button>
+          <Stack direction="row" spacing={1}>
+            <Button variant="outlined" startIcon={<EditIcon />} onClick={() => setEditorMode('edit')}>
+              Bearbeiten
+            </Button>
+            <Button variant="outlined" startIcon={<EditNoteIcon />} onClick={() => setEditorMode('new')}>
+              Neue Version
+            </Button>
+          </Stack>
         )}
       </Stack>
 
@@ -249,6 +256,7 @@ export default function Rules() {
               {selected && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                   Veröffentlicht am {convertTimestamp(selected.createdAt)}{selected.createdByName ? ` von ${selected.createdByName}` : ''}
+                  {selected.updatedAt ? `, bearbeitet am ${convertTimestamp(selected.updatedAt)}${selected.updatedByName ? ` von ${selected.updatedByName}` : ''}` : ''}
                   {selected.changeNote ? ` — ${selected.changeNote}` : ''}
                 </Typography>
               )}
@@ -285,9 +293,16 @@ export default function Rules() {
           <Stack direction="row" spacing={2} sx={{ mt: 1.5, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 1 }}>
             <FormControlLabel control={<Switch checked={onlyChanges} onChange={e => setOnlyChanges(e.target.checked)} />}
               label="Nur Änderungen" />
-            <Button startIcon={<CloseIcon />} onClick={() => setParam({ version: null, vergleich: null })}>
-              Zur aktuellen Version
-            </Button>
+            <Stack direction="row" spacing={1}>
+              {isModerator(auth.roles) && selected?.content && (
+                <Button startIcon={<EditIcon />} onClick={() => setEditorMode('edit')}>
+                  Version {selected.versionNumber} bearbeiten
+                </Button>
+              )}
+              <Button startIcon={<CloseIcon />} onClick={() => setParam({ version: null, vergleich: null })}>
+                Zur aktuellen Version
+              </Button>
+            </Stack>
           </Stack>
         </Paper>
       )}
@@ -418,16 +433,18 @@ export default function Rules() {
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>
       ) : null}
 
-      {editorOpen && selected?.content && (
+      {editorMode && selected?.content && (
         <RulesEditor
           open
           base={selected.content}
-          onClose={() => setEditorOpen(false)}
+          editing={editorMode === 'edit' ? selected : undefined}
+          onClose={() => setEditorMode(null)}
           onPublished={(version) => {
-            setEditorOpen(false);
+            const edited = editorMode === 'edit';
+            setEditorMode(null);
             setTexts(t => ({ ...t, [version.versionNumber]: version }));
-            // Show what changed against the version it was based on.
-            setParam({ version: null, vergleich: selectedNumber != null ? String(selectedNumber) : '' });
+            // After a new version, show what changed against the version it was based on.
+            if (!edited) setParam({ version: null, vergleich: selectedNumber != null ? String(selectedNumber) : '' });
             loadVersions();
           }}
         />

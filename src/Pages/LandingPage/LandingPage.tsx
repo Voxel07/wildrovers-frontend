@@ -24,6 +24,7 @@ import LogoHellImage from '../../images/Logo_hell_small.webp';
 import TsatLogo from '../../images/TSAT_small.webp';
 import LegionLogo from '../../images/Legion1_small.webp';
 import RoversLogo from '../../images/WRW_small.webp';
+import { formatDateTime } from '../../helper/dateFormat';
 
 interface TeamCardProps {
   primaryText: string;
@@ -120,21 +121,7 @@ export default function LandingPage() {
       });
   }, []);
 
-  const formatDate = (dateStr: string | null | undefined) => {
-    if (!dateStr) return '';
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString("de-DE", {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      }) + ' Uhr';
-    } catch (e) {
-      return dateStr;
-    }
-  };
+  const formatDate = (dateStr: string | null | undefined) => (dateStr ? `${formatDateTime(dateStr)} Uhr` : '');
 
   const kioskUrl = import.meta.env.VITE_IMMICH_KIOSK_URL || "https://kiosk.wild-rovers.de";
 

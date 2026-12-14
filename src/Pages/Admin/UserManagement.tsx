@@ -41,6 +41,7 @@ import BlockIcon from '@mui/icons-material/Block';
 import HowToRegIcon from '@mui/icons-material/HowToReg';
 import ForumActivityOverview from '../../components/User/ForumActivityOverview';
 import type { User } from '../../types';
+import { formatDate, formatDateTime } from '../../helper/dateFormat';
 
 /** "gerade eben", "vor 12 Min.", "vor 3 Std.", "gestern", "vor 5 Tagen", else the date. */
 function formatLastSeen(timestamp: number, now: number): string {
@@ -52,7 +53,7 @@ function formatLastSeen(timestamp: number, now: number): string {
   const days = Math.floor(hours / 24);
   if (days === 1) return 'gestern';
   if (days < 30) return `vor ${days} Tagen`;
-  return new Date(timestamp).toLocaleDateString('de-DE');
+  return formatDate(timestamp);
 }
 
 /** When the account was last active: a login, or an open tab renewing its session. */
@@ -62,9 +63,9 @@ function LastSeen({ user, now }: { user: User; now: number }) {
     return <Typography variant="body2" color="text.secondary">nie</Typography>;
   }
   const recent = now - timestamp < 15 * 60_000;
-  const exact = new Date(timestamp).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+  const exact = formatDateTime(timestamp);
   return (
-    <Tooltip title={`${exact}${user.lastLogin ? ` · letzter Login ${new Date(user.lastLogin).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`}>
+    <Tooltip title={`${exact}${user.lastLogin ? ` · letzter Login ${formatDateTime(user.lastLogin)}` : ''}`}>
       <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', whiteSpace: 'nowrap', cursor: 'help' }}>
         <Box
           component="span"

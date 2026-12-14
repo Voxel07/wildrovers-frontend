@@ -8,13 +8,14 @@ import WorkspacePremiumIcon from '@mui/icons-material/WorkspacePremium';
 import ForumIcon from '@mui/icons-material/Forum';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import type { AttendedEvent, UserWithStats } from '../../types';
+import { formatWeekdayDate } from '../../helper/dateFormat';
 
 /** "Fr., 12.12.2026" from an ISO day; the noon time keeps the weekday right in every time zone. */
 const formatDay = (isoDay: string) => {
   const date = new Date(`${isoDay}T12:00:00`);
   return Number.isNaN(date.getTime())
     ? isoDay
-    : date.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+    : formatWeekdayDate(date);
 };
 
 /** The attended events of one year, with chips to switch to the other years. */
