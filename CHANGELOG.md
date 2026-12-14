@@ -28,10 +28,10 @@ moderation, search, mention suggestions and team rules.
   answered, and mentions), separate from "Forum (neue Beiträge)".
 - Polls: every option can have its own link (link button next to the option), shown as an icon
   next to the option.
-- Team rules are versioned: the page loads the current version from the backend, can show any
-  earlier version, and "Änderungen anzeigen" compares two versions word by word (added, removed,
-  changed sections; optionally only the changes). Vorstand and Admins publish new versions with
-  "Neue Version", starting from the shown text.
+- Team rules are versioned: the page shows only the current version. "Änderungen anzeigen"
+  compares it with the version before, or any two versions with each other, word by word (added,
+  removed, changed sections; optionally only the changes). Vorstand and Admins publish new
+  versions with "Neue Version", starting from the current text.
 
 ### Fixed
 - Forum on phones: the post page no longer gets wider than the screen. Text written with the

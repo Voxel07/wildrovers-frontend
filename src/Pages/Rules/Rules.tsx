@@ -26,6 +26,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import EditNoteIcon from '@mui/icons-material/EditNote';
+import CloseIcon from '@mui/icons-material/Close';
 
 import api, { extractErrorMessage } from '../../helper/api';
 import { convertTimestamp, isModerator } from '../../helper/converter';
@@ -154,13 +155,14 @@ export default function Rules() {
   const [editorOpen, setEditorOpen] = useState(false);
 
   const currentNumber = versions.find(v => v.current)?.versionNumber;
-  const selectedNumber = Number(params.get('version')) || currentNumber;
+  // By default only the current version is shown. With ?vergleich the changes between two versions
+  // are shown: from ?vergleich (default: the one before) to ?version (default: the current one).
   const compareMode = params.has('vergleich');
-  // Compared with the version before the selected one (the next one for the first version), unless
-  // another is chosen. Changes always read from the older to the newer version.
+  const selectedNumber = (compareMode && Number(params.get('version'))) || currentNumber;
   const defaultBase = versions.find(v => selectedNumber != null && v.versionNumber < selectedNumber)?.versionNumber
     ?? [...versions].reverse().find(v => v.versionNumber !== selectedNumber)?.versionNumber;
-  const baseNumber = Number(params.get('vergleich')) || defaultBase;
+  const requestedBase = Number(params.get('vergleich'));
+  const baseNumber = requestedBase && requestedBase !== selectedNumber ? requestedBase : defaultBase;
 
   const loadVersions = useCallback(() => {
     setLoading(true);
@@ -222,7 +224,7 @@ export default function Rules() {
         <Typography variant="h3" component="h1" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
           Regeln & Satzung
         </Typography>
-        {isModerator(auth.roles) && selected?.content && (
+        {isModerator(auth.roles) && !compareMode && selected?.content && (
           <Button variant="outlined" startIcon={<EditNoteIcon />} onClick={() => setEditorOpen(true)}>
             Neue Version
           </Button>
@@ -238,52 +240,55 @@ export default function Rules() {
         <Alert severity="info" sx={{ mb: 3 }}>Es wurde noch kein Regelwerk veröffentlicht.</Alert>
       )}
 
-      {/* Version selection and comparison */}
-      {versions.length > 0 && (
+      {/* Current version, and the comparison with other versions */}
+      {versions.length > 0 && !compareMode && (
+        <Paper variant="outlined" sx={{ p: 2, mb: 5 }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
+            <Box>
+              {selected && <Typography variant="subtitle2">{versionLabel(selected)}</Typography>}
+              {selected && (
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                  Veröffentlicht am {convertTimestamp(selected.createdAt)}{selected.createdByName ? ` von ${selected.createdByName}` : ''}
+                  {selected.changeNote ? ` — ${selected.changeNote}` : ''}
+                </Typography>
+              )}
+            </Box>
+            {versions.length > 1 && (
+              <Button variant="outlined" startIcon={<CompareArrowsIcon />} sx={{ flexShrink: 0 }}
+                onClick={() => setParam({ vergleich: '' })}>
+                Änderungen anzeigen
+              </Button>
+            )}
+          </Stack>
+        </Paper>
+      )}
+      {versions.length > 0 && compareMode && (
         <Paper variant="outlined" sx={{ p: 2, mb: 5 }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
-            <TextField select size="small" label="Version" value={selectedNumber ?? ''} sx={{ minWidth: 260, flex: 1 }}
-              onChange={e => setParam({ version: e.target.value === String(currentNumber) ? null : e.target.value, vergleich: compareMode ? '' : null })}>
+            <TextField select size="small" label="Version" value={selectedNumber ?? ''} sx={{ minWidth: 220, flex: 1 }}
+              onChange={e => setParam({ version: e.target.value === String(currentNumber) ? null : e.target.value })}>
               {versions.map(v => (
                 <MenuItem key={v.versionNumber} value={v.versionNumber}>
                   {versionLabel(v)}{v.current ? ' (aktuell)' : ''}
                 </MenuItem>
               ))}
             </TextField>
-            <Button
-              variant={compareMode ? 'contained' : 'outlined'}
-              startIcon={<CompareArrowsIcon />}
-              disabled={versions.length < 2}
-              onClick={() => setParam({ vergleich: compareMode ? null : '' })}
-            >
-              Änderungen anzeigen
+            <TextField select size="small" label="Verglichen mit" value={baseNumber ?? ''} sx={{ minWidth: 220, flex: 1 }}
+              onChange={e => setParam({ vergleich: e.target.value })}>
+              {versions.filter(v => v.versionNumber !== selectedNumber).map(v => (
+                <MenuItem key={v.versionNumber} value={v.versionNumber}>
+                  {versionLabel(v)}{v.current ? ' (aktuell)' : ''}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Stack>
+          <Stack direction="row" spacing={2} sx={{ mt: 1.5, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 1 }}>
+            <FormControlLabel control={<Switch checked={onlyChanges} onChange={e => setOnlyChanges(e.target.checked)} />}
+              label="Nur Änderungen" />
+            <Button startIcon={<CloseIcon />} onClick={() => setParam({ version: null, vergleich: null })}>
+              Zur aktuellen Version
             </Button>
           </Stack>
-          {selected && (
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
-              Veröffentlicht am {convertTimestamp(selected.createdAt)}{selected.createdByName ? ` von ${selected.createdByName}` : ''}
-              {selected.changeNote ? ` — ${selected.changeNote}` : ''}
-            </Typography>
-          )}
-          {selected && !selected.current && (
-            <Alert severity="warning" sx={{ mt: 2 }} action={
-              <Button color="inherit" size="small" onClick={() => setParam({ version: null, vergleich: null })}>Zur aktuellen</Button>
-            }>
-              Du siehst eine ältere Version des Regelwerks.
-            </Alert>
-          )}
-          {compareMode && (
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 2, alignItems: { sm: 'center' } }}>
-              <TextField select size="small" label="Verglichen mit" value={baseNumber ?? ''} sx={{ minWidth: 260, flex: 1 }}
-                onChange={e => setParam({ vergleich: e.target.value })}>
-                {versions.filter(v => v.versionNumber !== selectedNumber).map(v => (
-                  <MenuItem key={v.versionNumber} value={v.versionNumber}>{versionLabel(v)}</MenuItem>
-                ))}
-              </TextField>
-              <FormControlLabel control={<Switch checked={onlyChanges} onChange={e => setOnlyChanges(e.target.checked)} />}
-                label="Nur Änderungen" />
-            </Stack>
-          )}
         </Paper>
       )}
 
