@@ -8,11 +8,13 @@ import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import DeleteIcon from '@mui/icons-material/Delete';
 
 import { POLL_LINK_MAX_LENGTH, pollToday } from '../../helper/pollForm';
 import {
-  makeOrderItem, MAX_ORDER_ITEMS, ORDER_DESCRIPTION_MAX, ORDER_ITEM_NAME_MAX, ORDER_TITLE_MAX,
+  makeOrderItem, MAX_ORDER_ITEMS, moveOrderItem, ORDER_DESCRIPTION_MAX, ORDER_ITEM_NAME_MAX, ORDER_TITLE_MAX,
   type OrderForm, type OrderItemForm,
 } from '../../helper/orderForm';
 
@@ -75,6 +77,7 @@ export default function OrderItemsEditor({ value, onChange, autoFocus = false }:
       </Typography>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
         Für Größen oder Farben je einen eigenen Artikel anlegen (z. B. „Hoodie M“, „Hoodie L“). Der Preis ist optional.
+        Mit den Pfeilen änderst du die Reihenfolge.
       </Typography>
       <Stack spacing={1.5} sx={{ mb: 2 }}>
         {items.map((item, index) => (
@@ -98,6 +101,32 @@ export default function OrderItemsEditor({ value, onChange, autoFocus = false }:
                 input: { endAdornment: <InputAdornment position="end">€</InputAdornment> },
               }}
             />
+            <Stack direction="row" sx={{ flexShrink: 0 }}>
+              <Tooltip title="Nach oben">
+                <span>
+                  <IconButton
+                    aria-label={`Artikel ${index + 1} nach oben`}
+                    onClick={() => update({ items: moveOrderItem(items, item.key, -1) })}
+                    disabled={index === 0}
+                    size="small"
+                  >
+                    <ArrowUpwardIcon fontSize="small" />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title="Nach unten">
+                <span>
+                  <IconButton
+                    aria-label={`Artikel ${index + 1} nach unten`}
+                    onClick={() => update({ items: moveOrderItem(items, item.key, 1) })}
+                    disabled={index === items.length - 1}
+                    size="small"
+                  >
+                    <ArrowDownwardIcon fontSize="small" />
+                  </IconButton>
+                </span>
+              </Tooltip>
+            </Stack>
             <Tooltip title={item.quantity > 0 ? `Schon ${item.quantity}× bestellt – die Einträge werden beim Speichern gelöscht` : 'Artikel entfernen'}>
               <span>
                 <IconButton

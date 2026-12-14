@@ -65,6 +65,16 @@ export function orderFromServer(order: CollectiveOrder): OrderForm {
   };
 }
 
+/** Moves the item with `key` one place up (-1) or down (+1); unchanged at either end. */
+export function moveOrderItem(items: OrderItemForm[], key: number, delta: -1 | 1): OrderItemForm[] {
+  const index = items.findIndex((item) => item.key === key);
+  const target = index + delta;
+  if (index < 0 || target < 0 || target >= items.length) return items;
+  const copy = [...items];
+  [copy[index], copy[target]] = [copy[target], copy[index]];
+  return copy;
+}
+
 /** "12", "12,5", "12.50 €" → 12.5; null for an empty field; NaN for anything else. */
 export function parsePrice(text: string): number | null {
   const normalized = text.trim().replace(/\s|€/g, '').replace(',', '.');
