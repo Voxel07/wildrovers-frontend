@@ -10,11 +10,15 @@ import Avatar from '@mui/material/Avatar';
 import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import IconButton from '@mui/material/IconButton';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
 import EditIcon from '@mui/icons-material/Edit';
 import SaveIcon from '@mui/icons-material/Save';
 import CancelIcon from '@mui/icons-material/Cancel';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import FormatQuoteIcon from '@mui/icons-material/FormatQuote';
+import LinkIcon from '@mui/icons-material/Link';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Box from '@mui/material/Box';
@@ -24,6 +28,7 @@ import Divider from '@mui/material/Divider';
 import ForumQuill from './LazyForumQuill';
 import ForumContent from './ForumContent';
 import ConfirmDialog from '../utils/ConfirmDialog';
+import VoteButtons from './VoteButtons';
 
 // Eigene
 import { convertTimestamp, isModerator } from '../../helper/converter';
@@ -35,12 +40,18 @@ interface AnswerProps {
   answer: ForumAnswer;
   /** Called after the answer was edited or deleted. */
   onUpdate?: () => void;
+  /** Quotes this answer in the reply editor; no quote button without it. */
+  onQuote?: (answer: ForumAnswer) => void;
+  /** Written after the reader last opened the post. */
+  isNew?: boolean;
+  /** The answer a link or the "new answers" jump points to. */
+  highlighted?: boolean;
 }
 
 export default function Answer(props: AnswerProps) {
   const { auth } = useAuth();
   const alertsManagerRef = use(AlertsContext);
-  const { answer, onUpdate } = props;
+  const { answer, onUpdate, onQuote, isNew, highlighted } = props;
 
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(answer.content);
@@ -49,7 +60,7 @@ export default function Answer(props: AnswerProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const menuOpen = Boolean(menuAnchorEl);
 
-  const isCreatorOrAdmin = auth.user === answer.creator || isModerator(auth.roles);
+  const isCreatorOrAdmin = Boolean(auth.user) && (auth.user === answer.creator || isModerator(auth.roles));
 
   const handleDelete = () => {
     setMenuAnchorEl(null);
@@ -105,10 +116,25 @@ export default function Answer(props: AnswerProps) {
     setIsEditing(false);
   };
 
-
+  /** Copies a link to this answer; opening it jumps to the answer's page. */
+  const handleCopyLink = () => {
+    const url = `${window.location.origin}${window.location.pathname}#answer-${answer.id}`;
+    navigator.clipboard?.writeText(url)
+      .then(() => alertsManagerRef.current?.showAlert('success', 'Link zur Antwort kopiert'))
+      .catch(() => alertsManagerRef.current?.showAlert('info', url));
+  };
 
   return (
-    <Card sx={{ width: '100%', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
+    <Card
+      id={`answer-${answer.id}`}
+      sx={{
+        width: '100%',
+        scrollMarginTop: 80,
+        border: '1px solid',
+        borderColor: highlighted ? 'primary.main' : 'rgba(255, 255, 255, 0.08)',
+        transition: 'border-color 0.6s',
+      }}
+    >
       <CardContent sx={{ p: 2 }}>
         <Grid container spacing={2}>
           <Grid size={{ xs: 12 }}>
@@ -130,6 +156,7 @@ export default function Answer(props: AnswerProps) {
                         {convertTimestamp(answer.creationDate, true)}
                       </Box>
                     </Box>
+                    {isNew && <Chip label="Neu" color="primary" size="small" sx={{ ml: 1, height: 20 }} />}
                   </Typography>
                   {answer.editDate && (
                     <Typography variant="caption" color="text.secondary">
@@ -139,7 +166,7 @@ export default function Answer(props: AnswerProps) {
                 </Box>
               </Stack>
 
-              {isCreatorOrAdmin && !saving && (
+              {!saving && (
                 <>
                   {isEditing ? (
                     <Stack direction="row" spacing={0.5}>
@@ -167,14 +194,22 @@ export default function Answer(props: AnswerProps) {
                         transformOrigin={{ horizontal: 'right', vertical: 'top' }}
                         anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
                       >
-                        <MenuItem onClick={() => setIsEditing(true)}>
-                          <EditIcon fontSize="small" sx={{ mr: 1 }} />
-                          Antwort bearbeiten
+                        <MenuItem onClick={handleCopyLink}>
+                          <LinkIcon fontSize="small" sx={{ mr: 1 }} />
+                          Link kopieren
                         </MenuItem>
-                        <MenuItem onClick={handleDelete} sx={{ color: 'error.main' }}>
-                          <DeleteForeverIcon fontSize="small" sx={{ mr: 1 }} />
-                          Antwort löschen
-                        </MenuItem>
+                        {isCreatorOrAdmin && (
+                          <MenuItem onClick={() => setIsEditing(true)}>
+                            <EditIcon fontSize="small" sx={{ mr: 1 }} />
+                            Antwort bearbeiten
+                          </MenuItem>
+                        )}
+                        {isCreatorOrAdmin && (
+                          <MenuItem onClick={handleDelete} sx={{ color: 'error.main' }}>
+                            <DeleteForeverIcon fontSize="small" sx={{ mr: 1 }} />
+                            Antwort löschen
+                          </MenuItem>
+                        )}
                       </Menu>
                     </>
                   )}
@@ -206,6 +241,25 @@ export default function Answer(props: AnswerProps) {
               </Box>
             )}
           </Grid>
+
+          {!isEditing && (
+            <Grid size={{ xs: 12 }}>
+              <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                <VoteButtons
+                  target="answer"
+                  id={answer.id}
+                  likes={answer.likes}
+                  dislikes={answer.dislikes}
+                  myVote={answer.myVote ?? null}
+                />
+                {onQuote && auth.user && (
+                  <Button size="small" startIcon={<FormatQuoteIcon />} onClick={() => onQuote(answer)}>
+                    Zitieren
+                  </Button>
+                )}
+              </Stack>
+            </Grid>
+          )}
         </Grid>
       </CardContent>
       <ConfirmDialog

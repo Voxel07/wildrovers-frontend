@@ -83,16 +83,20 @@ export interface ForumCategory {
   topicCount?: number;
   position?: number;
   visibility?: string | null;
+  /** Minimum role that may create topics and posts; null: everyone who can read the category. */
+  postRole?: string | null;
   /** User name of the creator, "deleted" for removed accounts. */
   creator?: string;
   [key: string]: unknown;
 }
 
+/** The most recently active post of a topic (newest post or newest answer). */
 export interface LatestPost {
   id: number;
   title: string;
   creator: string;
   creationDate: number;
+  lastActivityAt?: number | null;
 }
 
 /** Event handlers that only need to stop the click from reaching the row behind. */
@@ -112,6 +116,8 @@ export interface ForumTopic {
   categoryName?: string;
   latestPost?: LatestPost | null;
   allViewed?: boolean | null;
+  /** Minimum role that may create posts in this topic's category. */
+  postRole?: string | null;
   /** "TREASURY" for the Teamkasse topic (team cash instead of posts); "FEES" for the Mitgliedsbeiträge topic (one post per year with the fee list). */
   specialType?: string | null;
   /** Set on a topic shown before the server confirmed it. */
@@ -138,7 +144,35 @@ export interface ForumPost {
   categoryId?: number;
   categoryName?: string;
   polls?: Poll[];
+  /** Creation or newest answer (epoch ms); topic pages sort by it. */
+  lastActivityAt?: number | null;
+  /** Listed first in its topic (set by Vorstand/Admin). */
+  pinned?: boolean;
+  /** Takes no new answers from members (set by Vorstand/Admin). */
+  locked?: boolean;
+  /** Post lists: author and time of the newest answer. */
+  lastAnswerCreator?: string | null;
+  lastAnswerAt?: number | null;
   [key: string]: unknown;
+}
+
+/** One result of /forum/search: a post matching in itself or in one of its answers. */
+export interface ForumSearchHit {
+  postId: number;
+  title: string;
+  creator: string;
+  creationDate: number;
+  topicId: number;
+  topicName: string;
+  categoryId: number;
+  categoryName: string;
+  postMatches: boolean;
+  /** Newest matching answer when the post itself does not match. */
+  answerId?: number | null;
+  answerCreator?: string | null;
+  matchingAnswers: number;
+  matchedAt: number;
+  snippet: string;
 }
 
 export interface ForumAnswer {
@@ -151,6 +185,9 @@ export interface ForumAnswer {
   /** User name of the creator, "deleted" for removed accounts. */
   creator?: string;
   creatorPhotoUrl?: string | null;
+  /** The reader's vote: "LIKE", "DISLIKE" or null. */
+  myVote?: 'LIKE' | 'DISLIKE' | null;
+  postId?: number;
   [key: string]: unknown;
 }
 
@@ -163,6 +200,8 @@ export interface PollOption {
   /** yyyy-MM-dd */
   optionEndDate?: string | null;
   eventId?: number | null;
+  /** Optional http(s) link with more information about this option. */
+  link?: string | null;
   voterNames?: string[] | null;
   [key: string]: unknown;
 }
@@ -273,3 +312,24 @@ export interface GalleryEntry {
 
 /** Severity of a message shown by AlertsManager. */
 export type AlertSeverity = 'success' | 'info' | 'warning' | 'error';
+
+/** Text of one version of the team rules. */
+export interface TeamRulesContent {
+  general: Array<{ title: string; text: string }>;
+  bylaws: Array<{ section: string; paragraphs: string[] }>;
+}
+
+/** A published version of the team rules (/rules/versions); `content` only on single versions. */
+export interface TeamRulesVersion {
+  id: number;
+  versionNumber: number;
+  label: string;
+  changeNote?: string | null;
+  /** yyyy-MM-dd */
+  effectiveFrom?: string | null;
+  createdAt: number;
+  createdByName?: string | null;
+  /** The version in force (the newest). */
+  current: boolean;
+  content?: TeamRulesContent;
+}

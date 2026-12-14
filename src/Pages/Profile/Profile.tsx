@@ -44,7 +44,7 @@ interface Profile extends UserWithStats {
   mentorName?: string | null;
 }
 
-type NotificationResource = 'EVENT' | 'FORUM' | 'GALLERY' | 'SIGNUP';
+type NotificationResource = 'EVENT' | 'FORUM' | 'FORUM_REPLY' | 'GALLERY' | 'SIGNUP';
 type NotificationChannel = 'email' | 'webhook';
 
 interface NotificationPreferences {
@@ -94,6 +94,7 @@ const emptyNotificationPreferences: NotificationPreferences = {
   resources: {
     EVENT: { email: false, webhook: false },
     FORUM: { email: false, webhook: false },
+    FORUM_REPLY: { email: false, webhook: false },
     GALLERY: { email: false, webhook: false },
     SIGNUP: { email: false, webhook: false }
   },
@@ -1038,7 +1039,8 @@ export default function Profile() {
             <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>Webhook</Typography>
             {([
               ['EVENT', 'Events'],
-              ['FORUM', 'Forum'],
+              ['FORUM', 'Forum (neue Beiträge)'],
+              ['FORUM_REPLY', 'Antworten & Erwähnungen'],
               ['GALLERY', 'Galerie'],
               ...(['Admin', 'Vorstand'].includes(profile?.role ?? '') ? [['SIGNUP', 'Neue Registrierungen']] : [])
             ] as Array<[NotificationResource, string]>).map(([resource, label]) => (

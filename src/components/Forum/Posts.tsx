@@ -17,6 +17,9 @@ import type { TablePaginationActionsProps } from '@mui/material/TablePaginationA
 
 import { useTheme } from '@mui/material/styles';
 import AddIcon from '@mui/icons-material/Add';
+import PushPinIcon from '@mui/icons-material/PushPin';
+import LockIcon from '@mui/icons-material/Lock';
+import Tooltip from '@mui/material/Tooltip';
 import ForumIcon from '@mui/icons-material/Forum';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import KeyboardArrowLeft from '@mui/icons-material/KeyboardArrowLeft';
@@ -39,6 +42,8 @@ interface PostsProps {
   page?: number;
   rowsPerPage?: number;
   onPageChange?: (page: number, rowsPerPage: number) => void;
+  /** Shows the "add post" button (false when the reader may not post in this category). */
+  canAdd?: boolean;
 }
 
 function descendingComparator(a: ForumPost, b: ForumPost, orderBy: SortKey): number {
@@ -86,7 +91,7 @@ function TablePaginationActions(props: TablePaginationActionsProps) {
   };
 
   return (
-    <Box sx={{ flexShrink: 0, ml: 2.5 }}>
+    <Box sx={{ flexShrink: 0, ml: { xs: 1, sm: 2.5 } }}>
       <IconButton
         onClick={handleBackButtonOpen}
         disabled={page === 0}
@@ -161,9 +166,10 @@ export default function Posts(props: PostsProps) {
           size='small'
         >
           <TableBody>
-            {tableData
-              .slice()
-              .sort(getComparator(order, orderBy))
+            {(serverPaged
+              // The server's order: pinned first, then by last activity.
+              ? tableData
+              : tableData.slice().sort(getComparator(order, orderBy)))
               .slice(pageStart, pageStart + rowsPerPage)
               .map((row, index) => {
                 return (
@@ -180,7 +186,13 @@ export default function Posts(props: PostsProps) {
                     }}
                   >
                     <TableCell align="center" padding="none" sx={{ width: 60 }}>
-                      <ForumIcon color={row.viewed ? "disabled" : "primary"} fontSize="medium" />
+                      {row.pinned ? (
+                        <Tooltip title="Angepinnt">
+                          <PushPinIcon color={row.viewed ? "disabled" : "primary"} fontSize="medium" />
+                        </Tooltip>
+                      ) : (
+                        <ForumIcon color={row.viewed ? "disabled" : "primary"} fontSize="medium" />
+                      )}
                     </TableCell>
                     <TableCell align="left">
                       <Box>
@@ -192,6 +204,11 @@ export default function Posts(props: PostsProps) {
                           }}
                         >
                           {row.title}
+                          {row.locked && (
+                            <Tooltip title="Gesperrt: keine neuen Antworten">
+                              <LockIcon sx={{ fontSize: '1rem', ml: 0.75, verticalAlign: 'text-bottom', color: 'text.secondary' }} />
+                            </Tooltip>
+                          )}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
                           von: {row.creator}
@@ -205,6 +222,11 @@ export default function Posts(props: PostsProps) {
                             {' | '}{convertTimestamp(row.creationDate)}
                           </Box>
                         </Typography>
+                        {row.lastAnswerAt != null && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                            letzte Antwort: {row.lastAnswerCreator} | {convertTimestamp(row.lastAnswerAt)}
+                          </Typography>
+                        )}
                       </Box>
                     </TableCell>
                     <TableCell align="right" sx={{ width: 180 }}>
@@ -249,19 +271,26 @@ export default function Posts(props: PostsProps) {
           onPageChange={handleChangePage}
           onRowsPerPageChange={handleChangeRowsPerPage}
           ActionsComponent={TablePaginationActions}
+          // Wraps on phones instead of pushing the page buttons out of view.
+          sx={{
+            '& .MuiTablePagination-toolbar': { flexWrap: 'wrap', justifyContent: 'flex-end', pl: { xs: 1, sm: 2 } },
+            '& .MuiTablePagination-spacer': { display: { xs: 'none', sm: 'block' } },
+          }}
         />
       )}
 
-      <Box sx={{ p: 2, borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'flex-start' }}>
-        <Button
-          variant="contained"
-          color="primary"
-          startIcon={<AddIcon />}
-          onClick={handleAdd}
-        >
-          Beitrag hinzufügen
-        </Button>
-      </Box>
+      {props.canAdd !== false && (
+        <Box sx={{ p: 2, borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'flex-start' }}>
+          <Button
+            variant="contained"
+            color="primary"
+            startIcon={<AddIcon />}
+            onClick={handleAdd}
+          >
+            Beitrag hinzufügen
+          </Button>
+        </Box>
+      )}
     </Paper>
   );
 }

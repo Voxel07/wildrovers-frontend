@@ -28,7 +28,10 @@ export default function ForumChips({ items, compact }: { items?: ForumChipItem[]
         borderRadius: '10px',
         overflow: 'hidden',
         bgcolor: 'rgba(255, 255, 255, 0.01)',
-        width: 'fit-content'
+        width: 'fit-content',
+        // Wraps on narrow screens instead of cutting off the last chips.
+        maxWidth: '100%',
+        flexWrap: 'wrap'
       }}
     >
       {items.map((item, idx) => (

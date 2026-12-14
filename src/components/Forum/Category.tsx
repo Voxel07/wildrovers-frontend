@@ -4,7 +4,6 @@ import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 
 // MUI
 import Accordion from "@mui/material/Accordion";
-import AccordionSummary from "@mui/material/AccordionSummary";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import Typography from '@mui/material/Typography';
@@ -283,36 +282,38 @@ export default function Category(props: CategoryProps) {
   ];
 
   return (
-    <Accordion expanded={expandAccordion} sx={{ border: '1px solid rgba(255, 255, 255, 0.08)', ml: { xs: 1, sm: 2, md: 3 } }}>
-      <AccordionSummary
-        expandIcon={
-          <span onClick={handleExpandClick} style={{ display: 'flex', alignItems: 'center', padding: 4, cursor: 'pointer' }}>
-            <ExpandMoreIcon />
-          </span>
-        }
-        aria-controls={`panel-${category.id}-content`}
+    <Accordion
+      expanded={expandAccordion}
+      // The header holds its own buttons (expand, edit, delete), so it is a plain block, not
+      // AccordionSummary: that renders a <button>, and buttons must not be nested.
+      slotProps={{ heading: { component: 'div' } }}
+      sx={{ border: '1px solid rgba(255, 255, 255, 0.08)', ml: { xs: 1, sm: 2, md: 3 } }}
+    >
+      <Box
         id={`panel-${category.id}-header`}
         sx={{
+          px: 2,
           py: 0.5,
           pb: 0.75,
+          minHeight: 48,
+          display: 'flex',
+          alignItems: 'center',
           position: 'relative',
-          '& .MuiAccordionSummary-content': {
-            width: '100%',
-            margin: 0,
-          },
-          '& .MuiAccordionSummary-expandIconWrapper': {
-            position: 'absolute',
-            top: 0,
-            bottom: 0,
-            right: 8,
-            display: 'flex',
-            alignItems: 'center',
-          },
           '&:hover': {
             backgroundColor: 'rgba(255, 255, 255, 0.02)'
           }
         }}
       >
+        <IconButton
+          size="small"
+          onClick={handleExpandClick}
+          aria-expanded={expandAccordion}
+          aria-controls={`panel-${category.id}-content`}
+          aria-label={expandAccordion ? 'Themen ausblenden' : 'Themen einblenden'}
+          sx={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)' }}
+        >
+          <ExpandMoreIcon sx={{ transition: 'transform 150ms', transform: expandAccordion ? 'rotate(180deg)' : 'none' }} />
+        </IconButton>
         <Grid 
           container 
           spacing={1} 
@@ -371,9 +372,9 @@ export default function Category(props: CategoryProps) {
             </Box>
           </Box>
         )}
-      </AccordionSummary>
+      </Box>
       <Divider />
-      <AccordionDetails sx={{ bgcolor: 'rgba(0, 0, 0, 0.1)', p: 0 }}>
+      <AccordionDetails id={`panel-${category.id}-content`} sx={{ bgcolor: 'rgba(0, 0, 0, 0.1)', p: 0 }}>
         {topicsError ? (
           <Box sx={{ p: 3, textAlign: 'center' }}>
             <Typography variant="body2" color="warning.main">
@@ -398,7 +399,8 @@ export default function Category(props: CategoryProps) {
       <Divider />
       <Box sx={{ p: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Box>
-          {(auth.roles !== 'Besucher' || auth.canCreateCategory) && hasRequiredRole(auth.roles, category.visibility) && (
+          {(auth.roles !== 'Besucher' || auth.canCreateCategory) && hasRequiredRole(auth.roles, category.visibility)
+            && hasRequiredRole(auth.roles, category.postRole || category.visibility) && (
             <Button
               variant="outlined"
               size="small"

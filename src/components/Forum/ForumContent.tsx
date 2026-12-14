@@ -20,6 +20,15 @@ const PURIFY_OPTIONS = {
 /** Full-size variant of an uploaded forum image (signed URL or canonical path). */
 const FORUM_FULL_IMAGE = /\/forum\/img\/[^/]+\/full\//;
 
+/**
+ * Quill 2 writes every space as &nbsp; (getSemanticHTML), so stored text could never wrap and a
+ * long paragraph widened the page on phones. A run of n no-break spaces becomes one normal
+ * space followed by n-1 no-break spaces: words wrap again, deliberate double spaces stay.
+ */
+function breakableSpaces(html: string): string {
+  return html.replace(/(?:&nbsp;|\u00a0)+/g, run => ' ' + '&nbsp;'.repeat(run.split(/&nbsp;|\u00a0/).length - 2));
+}
+
 /** The image a click is meant for: the image itself, or a link that only wraps an image. */
 function clickedImage(target: EventTarget | null, root: Element): HTMLImageElement | null {
   if (!(target instanceof Element)) return null;
@@ -37,7 +46,7 @@ function clickedImage(target: EventTarget | null, root: Element): HTMLImageEleme
  * Images open in a lightbox, showing the full-size upload when the image links to one.
  */
 export default function ForumContent({ html, className }: { html?: string | null; className?: string }) {
-  const clean = useMemo(() => DOMPurify.sanitize(html || '', PURIFY_OPTIONS), [html]);
+  const clean = useMemo(() => breakableSpaces(DOMPurify.sanitize(html || '', PURIFY_OPTIONS)), [html]);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
 
   const handleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
@@ -55,7 +64,18 @@ export default function ForumContent({ html, className }: { html?: string | null
     <Box
       className={['quill-viewer', className].filter(Boolean).join(' ')}
       onClick={handleClick}
-      sx={{ '& .ql-editor img': { cursor: 'zoom-in' } }}
+      sx={{
+        // Long words and links break instead of widening the page.
+        '& .ql-editor': { overflowWrap: 'anywhere' },
+        '& .ql-editor img': { cursor: 'zoom-in' },
+        // Quill's stylesheet loads only with the editor; quotes must look like quotes without it.
+        '& .ql-editor blockquote': {
+          borderLeft: '4px solid rgba(255, 255, 255, 0.25)',
+          my: 1,
+          pl: 2,
+          color: 'text.secondary',
+        },
+      }}
     >
       <div className="ql-container ql-snow">
         {/* eslint-disable-next-line react/no-danger -- sanitised above with DOMPurify */}

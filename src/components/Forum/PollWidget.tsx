@@ -272,11 +272,29 @@ export default function PollWidget(props: PollWidgetProps) {
     const dateLabel = option.optionDate ? formatDateOptionLabel(option.optionDate, option.optionEndDate) : null;
     const showDate = dateLabel && dateLabel !== option.optionText;
     const eventYear = option.optionDate ? option.optionDate.substring(0, 4) : null;
-    if (!showDate && !option.eventId && !canCreateEvent) return null;
+    const optionLink = safePollLink(option.link);
+    if (!showDate && !option.eventId && !canCreateEvent && !optionLink) return null;
     return (
-      <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
+      // At most half the row, so long date ranges wrap on phones instead of being cut off.
+      <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0, maxWidth: '50%' }}>
+        {optionLink && (
+          <Tooltip title={optionLink}>
+            <IconButton
+              component="a"
+              href={optionLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Link zu „${option.optionText}“ öffnen`}
+              size="small"
+              color="primary"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <OpenInNewIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
         {showDate && (
-          <Typography variant="caption" color="text.secondary">{dateLabel}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'right', minWidth: 0 }}>{dateLabel}</Typography>
         )}
         {option.eventId ? (
           <Chip
@@ -420,14 +438,15 @@ export default function PollWidget(props: PollWidgetProps) {
 
               return (
                 <Box key={option.id} sx={{ mb: 2 }}>
-                  <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', mb: 0.5 }}>
-                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  {/* Wraps on phones: the vote count moves below the option text */}
+                  <Stack direction="row" spacing={2} useFlexGap sx={{ justifyContent: 'space-between', mb: 0.5, flexWrap: 'wrap', rowGap: 0.5 }}>
+                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
                       <Typography variant="body2" sx={{ fontWeight: isUserChoice ? 'bold' : 'normal' }}>
                         {option.optionText}
                       </Typography>
                       {isUserChoice && <CheckCircleIcon color="success" sx={{ fontSize: '1rem' }} />}
                     </Stack>
-                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0, ml: 'auto', maxWidth: '100%' }}>
                       {renderOptionExtras(option)}
                       <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
                         {optVotes} {optVotes === 1 ? 'Stimme' : 'Stimmen'} ({percentage}%)

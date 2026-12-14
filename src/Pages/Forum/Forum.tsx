@@ -19,6 +19,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import Category from '../../components/Forum/Category';
 import AddCategory from '../../components/Forum/AddCategory';
 import Skeleton_Category from '../../components/Forum/Skeleton_Category';
+import ForumSearchField from '../../components/Forum/ForumSearchField';
 import type { ForumCategory, ForumTopic } from '../../types';
 
 type SortField = 'position' | 'category' | 'creator' | 'creationDate' | 'topicCount' | 'visibility';
@@ -133,10 +134,13 @@ const Forum = () => {
 
     return (
         <Container maxWidth="xl" sx={{ mt: 4, mb: 4, px: { xs: 1, md: 3 } }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, gap: 2, flexWrap: 'wrap' }}>
                 <Typography variant="h4" component="h1" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
                     Forum
                 </Typography>
+                <Box sx={{ flex: '1 1 240px', maxWidth: 420, ml: { md: 'auto' } }}>
+                    <ForumSearchField />
+                </Box>
                 {auth.isAuthenticated && (auth.roles !== 'Besucher' || auth.canCreateCategory) && (
                     <Button 
                         variant="contained" 

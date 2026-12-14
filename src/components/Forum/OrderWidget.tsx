@@ -246,19 +246,25 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
     ) : (
       <>
         <Box sx={{ overflowX: 'auto' }}>
-          <Table size="small">
+          {/* Narrow cells on phones, so all four columns fit without scrolling sideways */}
+          <Table size="small" sx={{ '& .MuiTableCell-root': { px: { xs: 0.75, sm: 2 } } }}>
             <TableHead>
               <TableRow>
                 <TableCell>Artikel</TableCell>
                 <TableCell align="right">Menge</TableCell>
-                {hasPrices && <TableCell align="right">Einzelpreis</TableCell>}
+                {hasPrices && (
+                  <TableCell align="right">
+                    <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Einzelpreis</Box>
+                    <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>Preis</Box>
+                  </TableCell>
+                )}
                 {hasPrices && <TableCell align="right">Summe</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
               {ordered.map((item) => (
                 <TableRow key={item.id}>
-                  <TableCell sx={{ overflowWrap: 'anywhere' }}>{item.name}</TableCell>
+                  <TableCell sx={{ overflowWrap: 'break-word', wordBreak: 'break-word', hyphens: 'auto' }} lang="de">{item.name}</TableCell>
                   <TableCell align="right" sx={{ fontWeight: 'bold' }}>{item.quantity}</TableCell>
                   {hasPrices && <TableCell align="right">{item.price != null ? formatPrice(item.price) : '–'}</TableCell>}
                   {hasPrices && (

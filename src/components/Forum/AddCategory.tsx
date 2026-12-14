@@ -80,6 +80,10 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
         return null;
     });
 
+    // Who may create topics and posts; null: everyone who can read the category.
+    const [selectedPostRole, setSelectedPostRole] = useState<Choice | null>(() =>
+        posibleRanks.find(r => r.label === props.categoryToEdit?.postRole) || null);
+
     const possibleCategories = useMemo<Choice[]>(() => {
         return (props.aviableCategories || []).map((element) => ({
             label: element.category,
@@ -119,15 +123,18 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
         } else {
             setSelectedValueVis(null);
         }
+        setSelectedPostRole(posibleRanks.find(r => r.label === props.categoryToEdit?.postRole) || null);
     }, [props.categoryToEdit, reset]);
 
     async function saveCategoryToDB(vals: CategoryFormValues) {
         const isEdit = !!props.categoryToEdit;
         const url = '/forum/category';
-        const data: { id?: number; category: string; position: number | null; visibility: string } = {
+        const data: { id?: number; category: string; position: number | null; visibility: string; postRole: string } = {
             category: vals.Name,
             position: selectedValuePos ? selectedValuePos.id : null,
-            visibility: selectedValueVis ? selectedValueVis.label : 'Besucher'
+            visibility: selectedValueVis ? selectedValueVis.label : 'Besucher',
+            // Empty: everyone who can read the category may post.
+            postRole: selectedPostRole ? selectedPostRole.label : '',
         };
         if (isEdit) {
             data.id = props.categoryToEdit!.id;
@@ -231,6 +238,26 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
                                     mb: 3
                                 }}
                                 label="Sichtbarkeit"
+                                variant="outlined"
+                            />
+                        )}
+                    />
+
+                    <Autocomplete
+                        options={posibleRanks}
+                        getOptionLabel={(option) => option.label}
+                        isOptionEqualToValue={(option, value) => option.label === value.label}
+                        onChange={(_event, newValue) => setSelectedPostRole(newValue)}
+                        value={selectedPostRole || null}
+                        renderInput={(params) => (
+                            <TextField
+                                {...params}
+                                name="PostRole"
+                                sx={{ mb: 3 }}
+                                label="Wer darf Themen und Beiträge erstellen?"
+                                placeholder="Alle, die die Kategorie sehen"
+                                helperText="Leer lassen für alle mit Lesezugriff. Antworten dürfen alle, die die Kategorie sehen."
+                                slotProps={{ ...params.slotProps, inputLabel: { ...params.slotProps?.inputLabel, shrink: true } }}
                                 variant="outlined"
                             />
                         )}

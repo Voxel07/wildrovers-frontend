@@ -29,7 +29,7 @@ import { AlertsContext } from '../../components/utils/AlertsManager';
 import type { ForumPost, ForumTopic, StoppableEvent } from '../../types';
 
 /** The latest post as shown in the topic row. */
-type PostSummary = Pick<ForumPost, 'id' | 'title' | 'creationDate'> & { creator?: string };
+type PostSummary = Pick<ForumPost, 'id' | 'title' | 'creationDate'> & { creator?: string; lastActivityAt?: number | null };
 
 interface TopicProps {
   topic: ForumTopic;
@@ -94,7 +94,9 @@ export default function Topic(props: TopicProps) {
           von {post.creator || 'System'}
         </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-          {convertTimestamp(post.creationDate)}
+          {post.lastActivityAt && post.lastActivityAt > post.creationDate
+            ? `Antwort ${convertTimestamp(post.lastActivityAt)}`
+            : convertTimestamp(post.creationDate)}
         </Typography>
       </Box>
     );
