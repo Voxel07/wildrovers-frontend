@@ -1,4 +1,5 @@
 import type { TeamRulesContent } from '../types';
+import { toOutline } from './rulesOutline';
 
 /** A run of words that is the same in both texts, only in the new one, or only in the old one. */
 export interface DiffPart {
@@ -52,13 +53,20 @@ export type EntryStatus = 'unchanged' | 'changed' | 'added' | 'removed';
 
 /** One general rule or bylaw section compared between two versions. */
 export interface EntryDiff {
+  /** Whether the text or heading changed; a new number alone leaves an entry 'unchanged'. */
   status: EntryStatus;
-  /** Heading in the new version (old one for removed entries). */
+  /** Heading in the new version (old one for removed entries), with the number for bylaws. */
   heading: string;
-  /** Word diff of the heading (renamed sections). */
+  /** Word diff of the heading (renamed sections); a changed number shows as removed + added. */
   headingParts: DiffPart[];
   /** Word diff of the text; bylaw paragraphs are joined with blank lines. */
   bodyParts: DiffPart[];
+  /** Bylaws: number in the new version (old one for removed entries). */
+  number?: string;
+  /** Bylaws: number in the old version, when the section was renumbered. */
+  oldNumber?: string;
+  /** Bylaws: 0 for §5, 1 for §5.1 … */
+  level: number;
 }
 
 export interface RulesDiff {
@@ -66,84 +74,151 @@ export interface RulesDiff {
   bylaws: EntryDiff[];
   /** Number of entries that were added, removed or changed. */
   changeCount: number;
+  /** Number of sections that only got a new number. */
+  renumberCount: number;
 }
 
-/** "§3 Erwerb der Mitgliedschaft" → "§3": sections keep their number when they are renamed. */
-const sectionKey = (heading: string) => /^§\s*\d+[a-z]?/i.exec(heading.trim())?.[0].replace(/\s+/g, '').toLowerCase()
-  ?? heading.trim().toLowerCase();
+/** An entry is listed when "Nur Änderungen" is on: its text changed or it has a new number. */
+export const isListedChange = (entry: EntryDiff) => entry.status !== 'unchanged' || entry.oldNumber != null;
 
-interface Entry { heading: string; body: string }
+interface Entry { id?: string; title: string; body: string; number?: string; level: number }
+
+const normalize = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Share of words (4+ letters) two texts have in common (Dice coefficient), 0…1. */
+function similarity(a: string, b: string): number {
+  const words = (text: string) => new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 4));
+  const wa = words(a);
+  const wb = words(b);
+  if (wa.size === 0 || wb.size === 0) return 0;
+  let common = 0;
+  wa.forEach(w => { if (wb.has(w)) common++; });
+  return (2 * common) / (wa.size + wb.size);
+}
+
+/** Below this similarity, a renamed and rewritten entry counts as removed + added. */
+const MIN_SIMILARITY = 0.55;
 
 /**
- * Compares two lists of entries. Entries are matched by key (the § number for bylaws, the title
- * for general rules); unmatched old entries are removed, unmatched new ones added. The result
- * follows the new order, with removed entries placed where they were.
+ * Pairs old and new entries, old index → new index. In order of certainty: the same id, the same
+ * title, the same text, then the most similar title and text. Numbers are never used, so a section
+ * that moved keeps its identity.
  */
-function compareEntries(oldEntries: Entry[], newEntries: Entry[], key: (heading: string) => string): EntryDiff[] {
-  const oldByKey = new Map<string, Entry>();
-  oldEntries.forEach(e => { if (!oldByKey.has(key(e.heading))) oldByKey.set(key(e.heading), e); });
-  const newKeys = new Set(newEntries.map(e => key(e.heading)));
+function matchEntries(oldEntries: Entry[], newEntries: Entry[]): Map<number, number> {
+  const matched = new Map<number, number>();
+  const usedNew = new Set<number>();
+  const pair = (o: number, n: number) => { matched.set(o, n); usedNew.add(n); };
+  const pass = (same: (o: Entry, n: Entry) => boolean) => {
+    oldEntries.forEach((o, oi) => {
+      if (matched.has(oi)) return;
+      const ni = newEntries.findIndex((n, i) => !usedNew.has(i) && same(o, n));
+      if (ni >= 0) pair(oi, ni);
+    });
+  };
+  pass((o, n) => !!o.id && o.id === n.id);
+  pass((o, n) => normalize(o.title) === normalize(n.title));
+  pass((o, n) => !!o.body.trim() && normalize(o.body) === normalize(n.body));
+  // Renamed and changed: best remaining pairs first.
+  const candidates: Array<{ o: number; n: number; score: number }> = [];
+  oldEntries.forEach((o, oi) => {
+    if (matched.has(oi)) return;
+    newEntries.forEach((n, ni) => {
+      if (usedNew.has(ni)) return;
+      const score = similarity(`${o.title} ${o.body}`, `${n.title} ${n.body}`);
+      if (score >= MIN_SIMILARITY) candidates.push({ o: oi, n: ni, score });
+    });
+  });
+  candidates.sort((a, b) => b.score - a.score);
+  for (const c of candidates) if (!matched.has(c.o) && !usedNew.has(c.n)) pair(c.o, c.n);
+  return matched;
+}
+
+const fullHeading = (e: Entry) => (e.number ? `${e.number} ${e.title}` : e.title);
+
+function headingDiff(old: Entry, entry: Entry): DiffPart[] {
+  const titleParts = diffWords(old.title, entry.title);
+  if (!entry.number) return titleParts;
+  const numberParts: DiffPart[] = old.number === entry.number
+    ? [{ type: 'same', text: entry.number }]
+    : [...(old.number ? [{ type: 'removed' as const, text: old.number }] : []), { type: 'added', text: entry.number }];
+  return [...numberParts, { type: 'same', text: ' ' }, ...titleParts];
+}
+
+/**
+ * Compares two lists of entries. Unmatched old entries are removed, unmatched new ones added. The
+ * result follows the new order, with removed entries placed where they were.
+ */
+function compareEntries(oldEntries: Entry[], newEntries: Entry[]): EntryDiff[] {
+  const oldToNew = matchEntries(oldEntries, newEntries);
+  const newToOld = new Map([...oldToNew].map(([o, n]) => [n, o]));
   const result: EntryDiff[] = [];
-  // Removed entries that came before the first matched entry, then after each matched old entry.
-  const removedAfter = new Map<string | null, Entry[]>();
-  let previousOldKey: string | null = null;
-  for (const entry of oldEntries) {
-    const k = key(entry.heading);
-    if (newKeys.has(k)) { previousOldKey = k; continue; }
-    const list = removedAfter.get(previousOldKey) ?? [];
+  // Removed entries that came before the first matched entry (-1), then after each matched old entry.
+  const removedAfter = new Map<number, Entry[]>();
+  let previousMatched = -1;
+  oldEntries.forEach((entry, oi) => {
+    if (oldToNew.has(oi)) { previousMatched = oi; return; }
+    const list = removedAfter.get(previousMatched) ?? [];
     list.push(entry);
-    removedAfter.set(previousOldKey, list);
-  }
-  const pushRemoved = (afterKey: string | null) => {
-    for (const entry of removedAfter.get(afterKey) ?? []) {
+    removedAfter.set(previousMatched, list);
+  });
+  const pushRemoved = (after: number) => {
+    for (const entry of removedAfter.get(after) ?? []) {
       result.push({
         status: 'removed',
-        heading: entry.heading,
-        headingParts: [{ type: 'removed', text: entry.heading }],
+        heading: fullHeading(entry),
+        headingParts: [{ type: 'removed', text: fullHeading(entry) }],
         bodyParts: entry.body ? [{ type: 'removed', text: entry.body }] : [],
+        number: entry.number,
+        level: entry.level,
       });
     }
-    removedAfter.delete(afterKey);
+    removedAfter.delete(after);
   };
-  pushRemoved(null);
-  for (const entry of newEntries) {
-    const k = key(entry.heading);
-    const old = oldByKey.get(k);
-    if (!old) {
+  pushRemoved(-1);
+  newEntries.forEach((entry, ni) => {
+    const oi = newToOld.get(ni);
+    if (oi == null) {
       result.push({
         status: 'added',
-        heading: entry.heading,
-        headingParts: [{ type: 'added', text: entry.heading }],
+        heading: fullHeading(entry),
+        headingParts: [{ type: 'added', text: fullHeading(entry) }],
         bodyParts: entry.body ? [{ type: 'added', text: entry.body }] : [],
+        number: entry.number,
+        level: entry.level,
       });
-      continue;
+      return;
     }
-    const changed = old.heading !== entry.heading || old.body !== entry.body;
+    const old = oldEntries[oi];
+    const changed = old.title !== entry.title || old.body !== entry.body;
     result.push({
       status: changed ? 'changed' : 'unchanged',
-      heading: entry.heading,
-      headingParts: diffWords(old.heading, entry.heading),
+      heading: fullHeading(entry),
+      headingParts: headingDiff(old, entry),
       bodyParts: diffWords(old.body, entry.body),
+      number: entry.number,
+      oldNumber: old.number !== entry.number ? old.number : undefined,
+      level: entry.level,
     });
-    pushRemoved(k);
-  }
+    pushRemoved(oi);
+  });
   // Removed entries whose predecessor moved or was removed as well.
-  for (const afterKey of [...removedAfter.keys()]) pushRemoved(afterKey);
+  for (const after of [...removedAfter.keys()]) pushRemoved(after);
   return result;
 }
+
+const bylawEntries = (content: TeamRulesContent): Entry[] => toOutline(content.bylaws).map(b => ({
+  id: b.id, title: b.title, body: b.paragraphs.join('\n\n'), number: b.number, level: b.level,
+}));
 
 /** Changes from {@code older} to {@code newer}. */
 export function diffRules(older: TeamRulesContent, newer: TeamRulesContent): RulesDiff {
   const general = compareEntries(
-    (older.general ?? []).map(r => ({ heading: r.title, body: r.text })),
-    (newer.general ?? []).map(r => ({ heading: r.title, body: r.text })),
-    (heading) => heading.trim().toLowerCase(),
+    (older.general ?? []).map(r => ({ title: r.title, body: r.text, level: 0 })),
+    (newer.general ?? []).map(r => ({ title: r.title, body: r.text, level: 0 })),
   );
-  const bylaws = compareEntries(
-    (older.bylaws ?? []).map(b => ({ heading: b.section, body: (b.paragraphs ?? []).join('\n\n') })),
-    (newer.bylaws ?? []).map(b => ({ heading: b.section, body: (b.paragraphs ?? []).join('\n\n') })),
-    sectionKey,
-  );
-  const changeCount = [...general, ...bylaws].filter(e => e.status !== 'unchanged').length;
-  return { general, bylaws, changeCount };
+  const bylaws = compareEntries(bylawEntries(older), bylawEntries(newer));
+  const all = [...general, ...bylaws];
+  const changeCount = all.filter(e => e.status !== 'unchanged').length;
+  const renumberCount = all.filter(e => e.status === 'unchanged' && e.oldNumber != null).length;
+  return { general, bylaws, changeCount, renumberCount };
 }

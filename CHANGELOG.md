@@ -5,6 +5,8 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
+## [0.4.4] 16.12.2026
+
 Needs the matching backend (see its CHANGELOG): new endpoints for answer likes, answer positions,
 moderation, search, mention suggestions and team rules.
 
@@ -33,6 +35,12 @@ moderation, search, mention suggestions and team rules.
   removed, changed sections; optionally only the changes). Vorstand and Admins publish new
   versions with "Neue Version", starting from the current text, and correct a published version
   in place with "Bearbeiten" (the version shows when and by whom it was last edited).
+- Team rules: bylaw sections are numbered by their order (§1, §2 …) instead of a number typed
+  into the heading, and can have sub-paragraphs (§5.1, §5.1.1). The editor indents and outdents
+  sections and moves a section together with its sub-paragraphs. "PDF" downloads the shown version
+  as an A4 PDF (jsPDF, loaded only on click). The comparison recognises a section whose number
+  changed (by its id, its title or its text) and shows "Neue Nummer: §18 → §19" instead of
+  removed + new.
 - Dates and times are shown as dd.MM.yyyy and 24-hour HH:mm everywhere, whatever the browser's
   language. All date inputs (events, polls, orders, fees, treasury, gallery, profile, inventory,
   team rules) use German date pickers (`@mui/x-date-pickers`) instead of the browser's own, which

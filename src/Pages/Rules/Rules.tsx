@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 // Mui
@@ -28,10 +28,12 @@ import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import EditNoteIcon from '@mui/icons-material/EditNote';
 import EditIcon from '@mui/icons-material/Edit';
 import CloseIcon from '@mui/icons-material/Close';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 
 import api, { extractErrorMessage } from '../../helper/api';
 import { convertTimestamp, isModerator } from '../../helper/converter';
-import { diffRules, type DiffPart, type EntryDiff } from '../../helper/rulesDiff';
+import { diffRules, isListedChange, type DiffPart, type EntryDiff } from '../../helper/rulesDiff';
+import { toOutline } from '../../helper/rulesOutline';
 import useAuth from '../../context/useAuth';
 import RulesEditor from '../../components/Rules/RulesEditor';
 import type { TeamRulesVersion } from '../../types';
@@ -73,32 +75,41 @@ const STATUS_CHIP: Record<EntryDiff['status'], { label: string; color: 'success'
 };
 
 function DiffEntries({ title, entries, onlyChanges }: { title: string; entries: EntryDiff[]; onlyChanges: boolean }) {
-  const shown = onlyChanges ? entries.filter(e => e.status !== 'unchanged') : entries;
+  const shown = onlyChanges ? entries.filter(isListedChange) : entries;
   return (
     <Box sx={{ mb: 5 }}>
       <Typography variant="h5" sx={{ fontWeight: 'bold', mb: 2 }}>{title}</Typography>
       {shown.length === 0 ? (
         <Typography color="text.secondary" sx={{ fontStyle: 'italic' }}>Keine Änderungen.</Typography>
       ) : (
-        <Stack spacing={2}>
+        <Stack spacing={2} useFlexGap>
           {shown.map((entry, i) => {
             const chip = STATUS_CHIP[entry.status];
+            // Sections that only got a new number are listed by their heading.
+            const onlyRenumbered = entry.status === 'unchanged' && entry.oldNumber != null;
             return (
               <Paper key={`${entry.status}-${entry.heading}-${i}`} variant="outlined" sx={{
                 p: { xs: 2, md: 3 },
+                py: onlyRenumbered && onlyChanges ? { xs: 1.5, md: 2 } : undefined,
+                ml: { xs: entry.level * 2, md: entry.level * 4 },
                 borderLeft: '4px solid',
                 borderLeftColor: entry.status === 'added' ? 'success.main' : entry.status === 'removed' ? 'error.main'
-                  : entry.status === 'changed' ? 'warning.main' : 'divider',
+                  : entry.status === 'changed' ? 'warning.main' : onlyRenumbered ? 'info.main' : 'divider',
               }}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1 }}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: onlyRenumbered && onlyChanges ? 0 : 1, flexWrap: 'wrap', rowGap: 0.5 }}>
                   <Typography variant="subtitle1" color="primary.main" sx={{ fontWeight: 'bold' }}>
                     <DiffText parts={entry.headingParts} />
                   </Typography>
                   {chip && <Chip size="small" label={chip.label} color={chip.color} variant="outlined" />}
+                  {entry.oldNumber != null && entry.number != null && (
+                    <Chip size="small" variant="outlined" color="info" label="Neue Nummer" title={`Vorher ${entry.oldNumber}, jetzt ${entry.number}`} />
+                  )}
                 </Stack>
-                <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
-                  <DiffText parts={entry.bodyParts} />
-                </Typography>
+                {!(onlyRenumbered && onlyChanges) && (
+                  <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                    <DiffText parts={entry.bodyParts} />
+                  </Typography>
+                )}
               </Paper>
             );
           })}
@@ -155,6 +166,7 @@ export default function Rules() {
   const [onlyChanges, setOnlyChanges] = useState(true);
   // 'new' writes a new version from the shown one; 'edit' corrects the shown version in place.
   const [editorMode, setEditorMode] = useState<'new' | 'edit' | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const currentNumber = versions.find(v => v.current)?.versionNumber;
   // By default only the current version is shown. With ?vergleich the changes between two versions
@@ -207,11 +219,23 @@ export default function Rules() {
     setParams(next, { replace: true });
   };
 
+  const handleExportPdf = () => {
+    if (!selected?.content) return;
+    setExporting(true);
+    setError(null);
+    import('../../helper/rulesPdf')
+      .then(({ exportRulesPdf }) => exportRulesPdf(selected))
+      .catch(() => setError('Das PDF konnte nicht erstellt werden.'))
+      .finally(() => setExporting(false));
+  };
+
   const generalRules = selected?.content?.general ?? [];
-  const bylaws = selected?.content?.bylaws ?? [];
+  // Numbers follow from order and level, so they are computed before searching.
+  const bylaws = useMemo(() => toOutline(selected?.content?.bylaws), [selected]);
   const filteredBylaws = bylaws.filter(item => {
-    const query = searchQuery.toLowerCase();
-    return item.section.toLowerCase().includes(query) || item.paragraphs.join(' ').toLowerCase().includes(query);
+    const query = searchQuery.trim().toLowerCase();
+    return `${item.number} ${item.title}`.toLowerCase().includes(query)
+      || item.paragraphs.join(' ').toLowerCase().includes(query);
   });
 
   if (loading) {
@@ -226,14 +250,20 @@ export default function Rules() {
         <Typography variant="h3" component="h1" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
           Regeln & Satzung
         </Typography>
-        {isModerator(auth.roles) && !compareMode && selected?.content && (
-          <Stack direction="row" spacing={1}>
+        {!compareMode && selected?.content && (
+          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+            <Button variant="outlined" startIcon={exporting ? <CircularProgress size={18} /> : <PictureAsPdfIcon />}
+              disabled={exporting} onClick={handleExportPdf}>
+              PDF
+            </Button>
+            {isModerator(auth.roles) && (<>
             <Button variant="outlined" startIcon={<EditIcon />} onClick={() => setEditorMode('edit')}>
               Bearbeiten
             </Button>
             <Button variant="outlined" startIcon={<EditNoteIcon />} onClick={() => setEditorMode('new')}>
               Neue Version
             </Button>
+            </>)}
           </Stack>
         )}
       </Stack>
@@ -315,9 +345,11 @@ export default function Rules() {
         ) : (
           <>
             <Alert severity={diff.changeCount ? 'info' : 'success'} sx={{ mb: 4 }}>
-              {diff.changeCount === 0
+              {diff.changeCount === 0 && diff.renumberCount === 0
                 ? 'Die beiden Versionen sind gleich.'
-                : `${diff.changeCount} ${diff.changeCount === 1 ? 'Abschnitt' : 'Abschnitte'} geändert von Version ${olderNumber} zu Version ${newerNumber}.`}
+                : `${diff.changeCount} ${diff.changeCount === 1 ? 'Abschnitt' : 'Abschnitte'} geändert`
+                  + (diff.renumberCount ? `, ${diff.renumberCount} nur neu nummeriert` : '')
+                  + ` von Version ${olderNumber} zu Version ${newerNumber}.`}
               {' '}<Box component="ins" sx={{ bgcolor: 'rgba(102,187,106,0.22)', color: '#a5d6a7', textDecoration: 'none', px: 0.5 }}>Hinzugefügt</Box>
               {' '}<Box component="del" sx={{ bgcolor: 'rgba(239,83,80,0.2)', color: '#ef9a9a', px: 0.5 }}>Entfernt</Box>
             </Alert>
@@ -404,10 +436,18 @@ export default function Rules() {
         boxShadow: '0 8px 32px rgba(0,0,0,0.2)'
       }}>
         {filteredBylaws.length > 0 ? (
-          filteredBylaws.map((item, idx) => (
-            <Box key={item.section} sx={{ mb: idx < filteredBylaws.length - 1 ? 4 : 0 }}>
-              <Typography variant="h6" color="primary.main" sx={{ fontWeight: 'bold', mb: 1.5 }}>
-                {highlightText(item.section, searchQuery)}
+          filteredBylaws.map((item, idx) => {
+            const next = filteredBylaws[idx + 1];
+            return (
+            <Fragment key={item.id ?? `${item.number}-${item.title}`}>
+            <Box sx={{
+              mb: next && next.level > 0 ? 2.5 : 0,
+              ml: { xs: item.level * 2, md: item.level * 3 },
+              ...(item.level > 0 && { pl: 2, borderLeft: '2px solid rgba(255,255,255,0.08)' }),
+            }}>
+              <Typography variant={item.level === 0 ? 'h6' : 'subtitle1'} color={item.level === 0 ? 'primary.main' : 'text.primary'}
+                sx={{ fontWeight: 'bold', mb: item.level === 0 ? 1.5 : 1 }}>
+                {highlightText(`${item.number} ${item.title}`, searchQuery)}
               </Typography>
 
               {item.paragraphs.map((paragraph, pIdx) => (
@@ -416,9 +456,11 @@ export default function Rules() {
                 </Typography>
               ))}
 
-              {idx < filteredBylaws.length - 1 && <Divider sx={{ mt: 4, borderColor: 'rgba(255,255,255,0.05)' }} />}
             </Box>
-          ))
+            {next?.level === 0 && <Divider sx={{ my: 4, borderColor: 'rgba(255,255,255,0.05)' }} />}
+            </Fragment>
+            );
+          })
         ) : (
           <Box sx={{ py: 6, textAlign: 'center' }}>
             <Typography variant="body1" color="text.secondary" sx={{ fontStyle: 'italic' }}>

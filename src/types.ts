@@ -314,9 +314,23 @@ export interface GalleryEntry {
 export type AlertSeverity = 'success' | 'info' | 'warning' | 'error';
 
 /** Text of one version of the team rules. */
+/**
+ * One bylaw section. Its number (§5, §5.1) follows from its place and level in the list; versions
+ * from before automatic numbering store it in front of the heading ("§5 Mitgliedsbeitrag").
+ */
+export interface TeamRulesBylaw {
+  /** Stable id, so a section is recognised across versions even when its number changes. */
+  id?: string | null;
+  /** Heading without the number. */
+  section: string;
+  /** 0 = §5, 1 = §5.1, 2 = §5.1.1; missing means 0. */
+  level?: number | null;
+  paragraphs: string[];
+}
+
 export interface TeamRulesContent {
   general: Array<{ title: string; text: string }>;
-  bylaws: Array<{ section: string; paragraphs: string[] }>;
+  bylaws: TeamRulesBylaw[];
 }
 
 /** A published version of the team rules (/rules/versions); `content` only on single versions. */

@@ -16,11 +16,19 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import FormatIndentIncreaseIcon from '@mui/icons-material/FormatIndentIncrease';
+import FormatIndentDecreaseIcon from '@mui/icons-material/FormatIndentDecrease';
+import SubdirectoryArrowRightIcon from '@mui/icons-material/SubdirectoryArrowRight';
+import InputAdornment from '@mui/material/InputAdornment';
 
 import api, { extractErrorMessage } from '../../helper/api';
 import { AlertsContext } from '../utils/AlertsManager';
 import { DateField } from '../utils/DateFields';
 import type { TeamRulesContent, TeamRulesVersion } from '../../types';
+import {
+  MAX_BYLAW_LEVEL, blockEnd, canIndent, canMoveDown, canMoveUp, canOutdent, clampLevels, moveBlock,
+  newBylawId, sectionNumbers, shiftBlock, stripSectionNumber, toOutline,
+} from '../../helper/rulesOutline';
 
 interface RulesEditorProps {
   open: boolean;
@@ -33,12 +41,19 @@ interface RulesEditorProps {
 }
 
 interface GeneralRow { key: number; title: string; text: string }
-interface BylawRow { key: number; section: string; text: string }
+/** {@code section} is the heading without its number, which follows from order and level. */
+interface BylawRow { key: number; id: string; section: string; level: number; text: string }
 
 let nextKey = 0;
 
 /** Paragraphs are edited as one text; a blank line starts a new paragraph. */
 const toParagraphs = (text: string) => text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+
+/** Keeps the levels showable after a row was removed or moved (see {@link clampLevels}). */
+function withValidLevels(rows: BylawRow[]): BylawRow[] {
+  const levels = clampLevels(rows.map(r => r.level));
+  return rows.map((r, i) => (r.level === levels[i] ? r : { ...r, level: levels[i] }));
+}
 
 function move<T>(list: T[], index: number, delta: number): T[] {
   const target = index + delta;
@@ -59,8 +74,14 @@ export default function RulesEditor({ open, base, editing, onClose, onPublished 
   const [effectiveFrom, setEffectiveFrom] = useState(editing?.effectiveFrom ?? '');
   const [general, setGeneral] = useState<GeneralRow[]>(() =>
     base.general.map(r => ({ key: nextKey++, title: r.title, text: r.text })));
-  const [bylaws, setBylaws] = useState<BylawRow[]>(() =>
-    base.bylaws.map(b => ({ key: nextKey++, section: b.section, text: b.paragraphs.join('\n\n') })));
+  // Old versions have no ids yet; the ids given here are kept from now on.
+  const [bylaws, setBylawRows] = useState<BylawRow[]>(() =>
+    toOutline(base.bylaws).map(b => ({
+      key: nextKey++, id: b.id ?? newBylawId(), section: b.title, level: b.level, text: b.paragraphs.join('\n\n'),
+    })));
+  const setBylaws = (update: (rows: BylawRow[]) => BylawRow[]) => setBylawRows(rows => withValidLevels(update(rows)));
+  const bylawLevels = bylaws.map(r => r.level);
+  const bylawNumbers = sectionNumbers(bylawLevels);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,7 +103,9 @@ export default function RulesEditor({ open, base, editing, onClose, onPublished 
       effectiveFrom: effectiveFrom || null,
       content: {
         general: general.map(r => ({ title: r.title.trim(), text: r.text.trim() })),
-        bylaws: bylaws.map(b => ({ section: b.section.trim(), paragraphs: toParagraphs(b.text) })),
+        bylaws: bylaws.map(b => ({
+          id: b.id, section: stripSectionNumber(b.section), level: b.level, paragraphs: toParagraphs(b.text),
+        })),
       },
     };
     (editing
@@ -160,26 +183,69 @@ export default function RulesEditor({ open, base, editing, onClose, onPublished 
 
         <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 1 }}>Das Regelwerk</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Eine Leerzeile beginnt einen neuen Absatz. Paragraphen behalten beim Umbenennen ihre Nummer (§), damit Änderungen richtig zugeordnet werden.
+          Eine Leerzeile beginnt einen neuen Absatz. Die Nummern (§) ergeben sich aus der Reihenfolge.
+          Mit <FormatIndentIncreaseIcon fontSize="inherit" sx={{ verticalAlign: 'middle' }} /> wird ein
+          Paragraph zum Unterparagraphen des vorherigen (z. B. §5.1); Verschieben nimmt die Unterparagraphen mit.
         </Typography>
-        <Stack spacing={2} sx={{ mb: 2 }}>
-          {bylaws.map((row, index) => (
-            <Paper key={row.key} variant="outlined" sx={{ p: 2 }}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-                <Stack spacing={1.5} sx={{ flex: 1 }}>
-                  <TextField size="small" label="Überschrift" placeholder="§19 …" value={row.section}
-                    onChange={e => updateBylaw(row.key, { section: e.target.value })} />
-                  <TextField size="small" label="Text" multiline minRows={2} value={row.text}
-                    onChange={e => updateBylaw(row.key, { text: e.target.value })} />
+        {/* useFlexGap: with margins, Stack would reset the indent (ml) of sub-paragraphs. */}
+        <Stack spacing={2} useFlexGap sx={{ mb: 2 }}>
+          {bylaws.map((row, index) => {
+            const number = bylawNumbers[index];
+            return (
+              <Paper key={row.key} variant="outlined" sx={{ p: 2, ml: { xs: row.level * 2, sm: row.level * 4 },
+                borderLeft: row.level > 0 ? '3px solid' : undefined, borderLeftColor: 'primary.dark' }}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'flex-start' } }}>
+                  <Stack spacing={1.5} sx={{ flex: 1 }}>
+                    <TextField size="small" label="Überschrift" value={row.section}
+                      placeholder={row.level === 0 ? 'z. B. Mitgliederversammlung' : 'z. B. Einberufung'}
+                      onChange={e => updateBylaw(row.key, { section: e.target.value })}
+                      slotProps={{ input: { startAdornment: (
+                        <InputAdornment position="start" sx={{ '& p': { fontWeight: 'bold', color: 'primary.main' } }}>{number}</InputAdornment>
+                      ) } }} />
+                    <TextField size="small" label="Text" multiline minRows={2} value={row.text}
+                      onChange={e => updateBylaw(row.key, { text: e.target.value })} />
+                  </Stack>
+                  <Stack direction="row" sx={{ flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: { sm: 120 } }}>
+                    <Tooltip title="Nach oben">
+                      <span><IconButton size="small" aria-label={`${number} nach oben`} disabled={!canMoveUp(bylawLevels, index)}
+                        onClick={() => setBylaws(rows => moveBlock(rows, index, -1))}><ArrowUpwardIcon fontSize="small" /></IconButton></span>
+                    </Tooltip>
+                    <Tooltip title="Nach unten">
+                      <span><IconButton size="small" aria-label={`${number} nach unten`} disabled={!canMoveDown(bylawLevels, index)}
+                        onClick={() => setBylaws(rows => moveBlock(rows, index, 1))}><ArrowDownwardIcon fontSize="small" /></IconButton></span>
+                    </Tooltip>
+                    <Tooltip title="Zum Unterparagraphen machen (einrücken)">
+                      <span><IconButton size="small" aria-label={`${number} einrücken`} disabled={!canIndent(bylawLevels, index)}
+                        onClick={() => setBylaws(rows => shiftBlock(rows, index, 1))}><FormatIndentIncreaseIcon fontSize="small" /></IconButton></span>
+                    </Tooltip>
+                    <Tooltip title="Eine Ebene höher (ausrücken)">
+                      <span><IconButton size="small" aria-label={`${number} ausrücken`} disabled={!canOutdent(bylawLevels, index)}
+                        onClick={() => setBylaws(rows => shiftBlock(rows, index, -1))}><FormatIndentDecreaseIcon fontSize="small" /></IconButton></span>
+                    </Tooltip>
+                    <Tooltip title={`Unterparagraph zu ${number} hinzufügen`}>
+                      <span><IconButton size="small" aria-label={`Unterparagraph zu ${number} hinzufügen`} disabled={row.level >= MAX_BYLAW_LEVEL}
+                        onClick={() => setBylaws(rows => {
+                          const end = blockEnd(rows.map(r => r.level), index);
+                          const child: BylawRow = { key: nextKey++, id: newBylawId(), section: '', level: row.level + 1, text: '' };
+                          return [...rows.slice(0, end), child, ...rows.slice(end)];
+                        })}><SubdirectoryArrowRightIcon fontSize="small" /></IconButton></span>
+                    </Tooltip>
+                    <Tooltip title="Entfernen">
+                      <IconButton size="small" aria-label={`${number} entfernen`} color="error"
+                        onClick={() => setBylaws(rows => {
+                          // Its sub-paragraphs move up one level and take its place.
+                          const end = blockEnd(rows.map(r => r.level), index);
+                          return rows.flatMap((r, i) => i === index ? [] : i > index && i < end ? [{ ...r, level: r.level - 1 }] : [r]);
+                        })}><DeleteIcon fontSize="small" /></IconButton>
+                    </Tooltip>
+                  </Stack>
                 </Stack>
-                {rowTools(index, bylaws.length, delta => setBylaws(rows => move(rows, index, delta)),
-                  () => setBylaws(rows => rows.filter(r => r.key !== row.key)))}
-              </Stack>
-            </Paper>
-          ))}
+              </Paper>
+            );
+          })}
         </Stack>
         <Button startIcon={<AddIcon />} size="small" variant="outlined"
-          onClick={() => setBylaws(rows => [...rows, { key: nextKey++, section: `§${rows.length + 1} `, text: '' }])}>
+          onClick={() => setBylaws(rows => [...rows, { key: nextKey++, id: newBylawId(), section: '', level: 0, text: '' }])}>
           Paragraph hinzufügen
         </Button>
         {error && <Alert severity="error" sx={{ mt: 3 }}>{error}</Alert>}
