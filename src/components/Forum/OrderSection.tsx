@@ -9,6 +9,8 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import { useTheme } from '@mui/material/styles';
 
 import { AlertsContext } from '../utils/AlertsManager';
 import OrderWidget from './OrderWidget';
@@ -32,6 +34,7 @@ export default function OrderSection({ postId, visible, createOpen, onCreateClos
   const [orders, setOrders] = useState<CollectiveOrder[]>([]);
   const [form, setForm] = useState(createEmptyOrder);
   const [submitting, setSubmitting] = useState(false);
+  const fullScreen = useMediaQuery(useTheme().breakpoints.down('sm'));
 
   const load = useCallback(() => {
     api.get<CollectiveOrder[]>('/forum/order', { params: { post: postId } })
@@ -88,10 +91,11 @@ export default function OrderSection({ postId, visible, createOpen, onCreateClos
         onClose={closeDialog}
         maxWidth="sm"
         fullWidth
-        slotProps={{ paper: { sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 2 } } }}
+        fullScreen={fullScreen}
+        slotProps={{ paper: { sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.08)', borderRadius: { xs: 0, sm: 2 } } } }}
       >
         <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>Sammelbestellung anlegen</DialogTitle>
-        <DialogContent dividers>
+        <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>
           <OrderItemsEditor value={form} onChange={setForm} autoFocus />
         </DialogContent>
         <DialogActions sx={{ p: 2.5 }}>

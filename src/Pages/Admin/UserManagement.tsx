@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, use } from 'react';
+import { useState, useEffect, useCallback, useRef, use, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api, { extractErrorMessage } from '../../helper/api';
 import useAuth from '../../context/useAuth';
@@ -39,6 +39,8 @@ import TableRow from '@mui/material/TableRow';
 import TablePagination from '@mui/material/TablePagination';
 import BlockIcon from '@mui/icons-material/Block';
 import HowToRegIcon from '@mui/icons-material/HowToReg';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import { useTheme } from '@mui/material/styles';
 import ForumActivityOverview from '../../components/User/ForumActivityOverview';
 import type { User } from '../../types';
 import { formatDate, formatDateTime } from '../../helper/dateFormat';
@@ -77,6 +79,16 @@ function LastSeen({ user, now }: { user: User; now: number }) {
         </Typography>
       </Stack>
     </Tooltip>
+  );
+}
+
+/** A control with its label in front, for the phone cards. */
+function LabeledControl({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', minHeight: 40 }}>
+      <Typography variant="body2" color="text.secondary">{label}</Typography>
+      {children}
+    </Stack>
   );
 }
 
@@ -122,6 +134,8 @@ export default function UserManagement() {
 
   const isAuthorized = auth.isAuthenticated && (auth.roles === 'Admin' || auth.roles === 'Vorstand');
   const isVorstand = auth?.roles === 'Vorstand';
+  // Below md the table would need 800 px; phones get one card per user instead.
+  const compact = useMediaQuery(useTheme().breakpoints.down('md'));
 
   const fetchUsers = useCallback(() => {
     const requestId = ++userRequestId.current;
@@ -299,15 +313,181 @@ export default function UserManagement() {
     return null;
   }
 
+  /** The editable controls of one user, shared by the table rows and the phone cards. */
+  const controlsFor = (user: User) => {
+    const lockedAdmin = isVorstand && user.role === 'Admin';
+    const active = user.isActive !== undefined ? user.isActive : (user.active !== undefined ? user.active : true);
+    return {
+      role: (
+        <Tooltip title={user.oidcLinked ? 'Rolle wird über Authentik-Gruppen verwaltet' : ''}>
+          <span>
+            <Select
+              value={user.role || 'Besucher'}
+              onChange={(e) => handleRoleChange(user.id, e.target.value)}
+              size="small"
+              sx={{ minWidth: 140 }}
+              inputProps={{ 'aria-label': `Rolle von ${user.userName}` }}
+              disabled={user.oidcLinked || lockedAdmin}
+              MenuProps={{
+                anchorOrigin: { vertical: 'bottom', horizontal: 'left' },
+                transformOrigin: { vertical: 'top', horizontal: 'left' },
+                sx: { zIndex: 1400 },
+              }}
+            >
+              <MenuItem value="Besucher">Besucher</MenuItem>
+              <MenuItem value="Frischling">Frischling</MenuItem>
+              <MenuItem value="Mitglied">Mitglied</MenuItem>
+              <MenuItem value="Vorstand">Vorstand</MenuItem>
+              <MenuItem value="Admin">Admin</MenuItem>
+            </Select>
+          </span>
+        </Tooltip>
+      ),
+      active: (
+        <Switch
+          checked={active}
+          onChange={() => handleToggleActive(user.id, active)}
+          color="success"
+          disabled={lockedAdmin}
+          slotProps={{ input: { 'aria-label': `${user.userName} aktiv` } }}
+        />
+      ),
+      blocked: (
+        <Switch
+          checked={!!user.isBlocked}
+          onChange={() => handleToggleBlocked(user.id, !!user.isBlocked)}
+          color="error"
+          disabled={lockedAdmin}
+          slotProps={{ input: { 'aria-label': `${user.userName} gesperrt` } }}
+        />
+      ),
+      feePaid: (
+        <Switch
+          checked={!!user.hasPaidCurrentYear}
+          onChange={() => handleToggleFeePaid(user.id, !!user.hasPaidCurrentYear)}
+          color="primary"
+          disabled={lockedAdmin}
+          slotProps={{ input: { 'aria-label': `${user.userName} Beitrag bezahlt` } }}
+        />
+      ),
+      category: (
+        <Switch
+          checked={user.role === 'Besucher' ? !!user.canCreateCategory : true}
+          onChange={() => handleToggleCanCreateCategory(user.id, !!user.canCreateCategory)}
+          disabled={user.role !== 'Besucher'}
+          color="warning"
+          slotProps={{ input: { 'aria-label': `${user.userName} darf Kategorie und Thema anlegen` } }}
+        />
+      ),
+      events: (
+        <Tooltip title={attendedEventTitles[user.id]?.join(', ') || 'Keine Events in diesem Jahr'}>
+          <Chip
+            label={attendedEventTitles[user.id]?.length ?? 0}
+            size="small"
+            variant="outlined"
+            color="secondary"
+            sx={{ cursor: 'help' }}
+          />
+        </Tooltip>
+      ),
+      save: (
+        <Button
+          variant="contained"
+          color="primary"
+          size="small"
+          startIcon={savingId === user.id ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
+          onClick={() => handleSaveUser(user)}
+          disabled={savingId !== null || deletingId === user.id || lockedAdmin}
+        >
+          Speichern
+        </Button>
+      ),
+      remove: (
+        <Button
+          variant="outlined"
+          color="error"
+          size="small"
+          startIcon={deletingId === user.id ? <CircularProgress size={16} color="inherit" /> : <DeleteIcon />}
+          onClick={() => handleDeleteClick(user)}
+          disabled={savingId !== null || deletingId !== null || lockedAdmin}
+        >
+          Löschen
+        </Button>
+      ),
+    };
+  };
+
+  const pagination = (
+    <TablePagination
+      component="div"
+      count={totalUsers}
+      page={Math.min(page, Math.max(0, Math.ceil(totalUsers / pageSize) - 1))}
+      rowsPerPage={pageSize}
+      rowsPerPageOptions={[10, 25, 50, 100]}
+      labelRowsPerPage={compact ? 'Pro Seite' : 'Benutzer pro Seite'}
+      labelDisplayedRows={({ from, to, count }) => `${from}–${to} von ${count}`}
+      onPageChange={(_, value) => setPage(value)}
+      onRowsPerPageChange={event => {
+        setPageSize(Number(event.target.value));
+        setPage(0);
+      }}
+      sx={{ '& .MuiTablePagination-toolbar': { flexWrap: 'wrap', px: { xs: 1, sm: 2 } } }}
+    />
+  );
+
+  const userCards = (
+    <Stack divider={<Divider flexItem />}>
+      {users.map((user) => {
+        const c = controlsFor(user);
+        return (
+          <Box key={user.id} sx={{ p: 2 }}>
+            <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'flex-start', mb: 0.5 }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}>
+                  {user.userName}{' '}
+                  <Typography component="span" variant="caption" color="text.secondary">#{user.id}</Typography>
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                  {[user.firstName, user.lastName].filter(Boolean).join(' ')}
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                  {user.email}
+                </Typography>
+              </Box>
+              <Box sx={{ flexShrink: 0, pt: 0.25 }}>
+                <LastSeen user={user} now={loadedAt} />
+              </Box>
+            </Stack>
+            <LabeledControl label="Rolle">{c.role}</LabeledControl>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, columnGap: 3 }}>
+              <LabeledControl label="Aktiv">{c.active}</LabeledControl>
+              <LabeledControl label="Gesperrt">{c.blocked}</LabeledControl>
+              <LabeledControl label="Beitrag bezahlt">{c.feePaid}</LabeledControl>
+              <LabeledControl label="Kategorie & Thema">{c.category}</LabeledControl>
+              <LabeledControl label="Events besucht">{c.events}</LabeledControl>
+            </Box>
+            <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', mt: 1 }}>
+              {c.remove}
+              {c.save}
+            </Stack>
+          </Box>
+        );
+      })}
+      {users.length === 0 && (
+        <Typography color="text.secondary" sx={{ py: 6, textAlign: 'center' }}>Keine Benutzer gefunden.</Typography>
+      )}
+    </Stack>
+  );
+
   return (
     <Container maxWidth="xl" sx={{ mt: 4, mb: 6, px: { xs: 1, md: 3 } }}>
-      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 4 }}>
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: { xs: 2, md: 4 }, gap: 1, flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={{ xs: 1, md: 2 }} sx={{ alignItems: 'center', minWidth: 0 }}>
           <BackButton
             variant="text"
             fallbackPath="/"
           />
-          <Typography variant="h4" component="h1" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
+          <Typography variant="h4" component="h1" sx={{ fontWeight: 'bold', color: 'primary.main', fontSize: { xs: '1.5rem', sm: '2.125rem' } }}>
             Benutzerverwaltung
           </Typography>
         </Stack>
@@ -323,7 +503,7 @@ export default function UserManagement() {
 
       {/* Signup Toggle Card */}
       <Card sx={{ mb: 3, border: '1px solid rgba(255, 255, 255, 0.08)', bgcolor: 'background.paper', borderRadius: 2 }}>
-        <CardContent sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 2, '&:last-child': { pb: 2 } }}>
+        <CardContent sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, py: 2, '&:last-child': { pb: 2 } }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             {signupEnabled
               ? <HowToRegIcon sx={{ color: 'success.main', fontSize: 28, flexShrink: 0 }} />
@@ -367,6 +547,11 @@ export default function UserManagement() {
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
               <CircularProgress />
             </Box>
+          ) : compact ? (
+            <>
+              {userCards}
+              {pagination}
+            </>
           ) : (
             <>
               <TableContainer>
@@ -388,110 +573,32 @@ export default function UserManagement() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {users.map((user) => (
-                    <TableRow key={user.id} hover sx={{ '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.01)' } }}>
-                      <TableCell>{user.id}</TableCell>
-                      <TableCell sx={{ fontWeight: 'bold' }}>{user.userName}</TableCell>
-                      <TableCell>{user.firstName} {user.lastName}</TableCell>
-                      <TableCell>{user.email}</TableCell>
-                      <TableCell>
-                        <Tooltip title={user.oidcLinked ? 'Rolle wird über Authentik-Gruppen verwaltet' : ''}>
-                        <span>
-                        <Select
-                          value={user.role || 'Besucher'}
-                          onChange={(e) => handleRoleChange(user.id, e.target.value)}
-                          size="small"
-                          sx={{ minWidth: 120 }}
-                          inputProps={{ 'aria-label': `Rolle von ${user.userName}` }}
-                          disabled={user.oidcLinked || (isVorstand && user.role === 'Admin')}
-                          MenuProps={{
-                            disablePortal: false,
-                            anchorOrigin: { vertical: 'bottom', horizontal: 'left' },
-                            transformOrigin: { vertical: 'top', horizontal: 'left' },
-                            sx: { zIndex: 1400 },
-                          }}
-                        >
-                          <MenuItem value="Besucher">Besucher</MenuItem>
-                          <MenuItem value="Frischling">Frischling</MenuItem>
-                          <MenuItem value="Mitglied">Mitglied</MenuItem>
-                          <MenuItem value="Vorstand">Vorstand</MenuItem>
-                          <MenuItem value="Admin">Admin</MenuItem>
-                        </Select>
-                        </span>
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell>
-                        <LastSeen user={user} now={loadedAt} />
-                      </TableCell>
-                      <TableCell align="center">
-                        <Switch
-                          checked={user.isActive !== undefined ? user.isActive : (user.active !== undefined ? user.active : true)}
-                          onChange={() => handleToggleActive(user.id, user.isActive !== undefined ? user.isActive : (user.active !== undefined ? user.active : true))}
-                          color="success"
-                          disabled={isVorstand && user.role === 'Admin'}
-                        />
-                      </TableCell>
-                      <TableCell align="center">
-                        <Switch
-                          checked={!!user.isBlocked}
-                          onChange={() => handleToggleBlocked(user.id, !!user.isBlocked)}
-                          color="error"
-                          disabled={isVorstand && user.role === 'Admin'}
-                        />
-                      </TableCell>
-                      <TableCell align="center">
-                        <Switch
-                          checked={!!user.hasPaidCurrentYear}
-                          onChange={() => handleToggleFeePaid(user.id, !!user.hasPaidCurrentYear)}
-                          color="primary"
-                          disabled={isVorstand && user.role === 'Admin'}
-                        />
-                      </TableCell>
-                      <TableCell align="center">
-                        <Switch
-                          checked={user.role === 'Besucher' ? !!user.canCreateCategory : true}
-                          onChange={() => handleToggleCanCreateCategory(user.id, !!user.canCreateCategory)}
-                          disabled={user.role !== 'Besucher'}
-                          color="warning"
-                        />
-                      </TableCell>
-                      <TableCell align="center">
-                        <Tooltip title={attendedEventTitles[user.id]?.join(', ') || 'Keine Events in diesem Jahr'}>
-                          <Chip
-                            label={attendedEventTitles[user.id]?.length ?? 0}
-                            size="small"
-                            variant="outlined"
-                            color="secondary"
-                            sx={{ cursor: 'help' }}
-                          />
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell align="center">
-                        <Stack direction="row" spacing={1} sx={{ justifyContent: 'center' }}>
-                          <Button
-                            variant="contained"
-                            color="primary"
-                            size="small"
-                            startIcon={savingId === user.id ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
-                            onClick={() => handleSaveUser(user)}
-                            disabled={savingId !== null || deletingId === user.id || (isVorstand && user.role === 'Admin')}
-                          >
-                            Speichern
-                          </Button>
-                          <Button
-                            variant="outlined"
-                            color="error"
-                            size="small"
-                            startIcon={deletingId === user.id ? <CircularProgress size={16} color="inherit" /> : <DeleteIcon />}
-                            onClick={() => handleDeleteClick(user)}
-                            disabled={savingId !== null || deletingId !== null || (isVorstand && user.role === 'Admin')}
-                          >
-                            Löschen
-                          </Button>
-                        </Stack>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {users.map((user) => {
+                    const c = controlsFor(user);
+                    return (
+                      <TableRow key={user.id} hover sx={{ '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.01)' } }}>
+                        <TableCell>{user.id}</TableCell>
+                        <TableCell sx={{ fontWeight: 'bold' }}>{user.userName}</TableCell>
+                        <TableCell>{user.firstName} {user.lastName}</TableCell>
+                        <TableCell>{user.email}</TableCell>
+                        <TableCell>{c.role}</TableCell>
+                        <TableCell>
+                          <LastSeen user={user} now={loadedAt} />
+                        </TableCell>
+                        <TableCell align="center">{c.active}</TableCell>
+                        <TableCell align="center">{c.blocked}</TableCell>
+                        <TableCell align="center">{c.feePaid}</TableCell>
+                        <TableCell align="center">{c.category}</TableCell>
+                        <TableCell align="center">{c.events}</TableCell>
+                        <TableCell align="center">
+                          <Stack direction="row" spacing={1} sx={{ justifyContent: 'center' }}>
+                            {c.save}
+                            {c.remove}
+                          </Stack>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                   {users.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={12} align="center" sx={{ py: 6 }}>
@@ -502,20 +609,7 @@ export default function UserManagement() {
                 </TableBody>
               </Table>
               </TableContainer>
-              <TablePagination
-                component="div"
-                count={totalUsers}
-                page={Math.min(page, Math.max(0, Math.ceil(totalUsers / pageSize) - 1))}
-                rowsPerPage={pageSize}
-                rowsPerPageOptions={[10, 25, 50, 100]}
-                labelRowsPerPage="Benutzer pro Seite"
-                labelDisplayedRows={({ from, to, count }) => `${from}–${to} von ${count}`}
-                onPageChange={(_, value) => setPage(value)}
-                onRowsPerPageChange={event => {
-                  setPageSize(Number(event.target.value));
-                  setPage(0);
-                }}
-              />
+              {pagination}
             </>
           )}
         </CardContent>

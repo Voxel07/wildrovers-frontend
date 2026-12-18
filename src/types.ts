@@ -236,8 +236,13 @@ export interface OrderItem {
   name: string;
   /** Euro per piece; null when unknown. */
   price: number | null;
+  /** Optional http(s) link, e.g. the product page. */
+  link?: string | null;
   /** Sum of all entries. */
   quantity: number;
+  /** Member who added the item to the open order; null for the organizer's items. */
+  addedById?: number | null;
+  addedByName?: string | null;
   entries: OrderEntry[];
 }
 
@@ -258,6 +263,10 @@ export interface CollectiveOrder {
   canManage: boolean;
   /** Open for sign-ups. */
   canJoin: boolean;
+  /** Members from Frischling up may add items while the order is open. */
+  allowMemberItems?: boolean;
+  /** The viewer may add items now (organizer, or allowed member while open). */
+  canAddItems?: boolean;
   items: OrderItem[];
 }
 

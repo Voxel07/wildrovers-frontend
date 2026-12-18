@@ -17,6 +17,8 @@ export interface OrderItemForm {
   name: string;
   /** Price as typed ("12,50"); '' for no price. */
   price: string;
+  /** http(s) link; '' for none. */
+  link: string;
   /** Pieces already ordered (edit only), to warn before removing the item. */
   quantity: number;
 }
@@ -27,6 +29,8 @@ export interface OrderForm {
   link: string;
   /** null: closed by hand; '' or yyyy-MM-dd: deadline. */
   closingDate: string | null;
+  /** Members from Frischling up may add items while the order is open. */
+  allowMemberItems: boolean;
   items: OrderItemForm[];
 }
 
@@ -35,17 +39,21 @@ export interface OrderPayload {
   description: string | null;
   link: string | null;
   closingDate: string | null;
-  items: Array<{ id: number | null; name: string; price: number | null }>;
+  allowMemberItems: boolean;
+  items: Array<{ id: number | null; name: string; price: number | null; link: string | null }>;
 }
 
 let nextItemKey = 0;
 
 export function makeOrderItem(fields: Partial<Omit<OrderItemForm, 'key'>> = {}): OrderItemForm {
-  return { key: nextItemKey++, id: null, name: '', price: '', quantity: 0, ...fields };
+  return { key: nextItemKey++, id: null, name: '', price: '', link: '', quantity: 0, ...fields };
 }
 
 export function createEmptyOrder(): OrderForm {
-  return { title: '', description: '', link: '', closingDate: null, items: [makeOrderItem(), makeOrderItem()] };
+  return {
+    title: '', description: '', link: '', closingDate: null, allowMemberItems: true,
+    items: [makeOrderItem(), makeOrderItem()],
+  };
 }
 
 const priceText = (price: number) => price.toFixed(2).replace('.', ',');
@@ -56,10 +64,12 @@ export function orderFromServer(order: CollectiveOrder): OrderForm {
     description: order.description ?? '',
     link: order.link ?? '',
     closingDate: order.closingDate,
+    allowMemberItems: Boolean(order.allowMemberItems),
     items: order.items.map((item) => makeOrderItem({
       id: item.id,
       name: item.name,
       price: item.price != null ? priceText(item.price) : '',
+      link: item.link ?? '',
       quantity: item.quantity,
     })),
   };
@@ -81,6 +91,56 @@ export function parsePrice(text: string): number | null {
   if (normalized === '') return null;
   if (!/^\d{1,6}(\.\d{1,2})?$/.test(normalized)) return NaN;
   return Number(normalized);
+}
+
+// ── Size variants ("Hose S", "Hose M", …) ──────────────────────────────────
+
+export const SIZE_PRESETS: ReadonlyArray<{ label: string; sizes: string }> = [
+  { label: 'S–XL', sizes: 'S, M, L, XL' },
+  { label: 'XS–XXL', sizes: 'XS, S, M, L, XL, XXL' },
+  { label: '36–46', sizes: '36, 38, 40, 42, 44, 46' },
+];
+
+/** "S, M;L XL" → ['S', 'M', 'L', 'XL']: separated by commas, semicolons or spaces; repeats dropped. */
+export function parseSizes(text: string): string[] {
+  const seen = new Set<string>();
+  const sizes: string[] = [];
+  for (const part of text.split(/[,;\s]+/)) {
+    const size = part.trim();
+    if (size && !seen.has(size.toLowerCase())) {
+      seen.add(size.toLowerCase());
+      sizes.push(size);
+    }
+  }
+  return sizes;
+}
+
+/** "Hose" and ['S', 'M'] → ['Hose S', 'Hose M']. */
+export function sizeVariantNames(baseName: string, sizes: string[]): string[] {
+  const base = baseName.trim();
+  return sizes.map((size) => `${base} ${size}`);
+}
+
+/**
+ * Puts generated items into the list: they fill empty rows first, then follow at the end. Names
+ * already in the list (any case) are skipped.
+ * @returns the new list and how many names were skipped as duplicates
+ */
+export function mergeGeneratedItems(
+  items: OrderItemForm[],
+  generated: Array<{ name: string; price: string; link: string }>,
+): { items: OrderItemForm[]; skipped: number } {
+  const names = new Set(items.map((item) => item.name.trim().toLowerCase()).filter(Boolean));
+  const fresh = generated.filter((g) => {
+    const key = g.name.trim().toLowerCase();
+    if (names.has(key)) return false;
+    names.add(key);
+    return true;
+  });
+  const kept = items.filter((item) => item.id != null || item.name.trim() !== '' || item.price.trim() !== ''
+    || item.link.trim() !== '');
+  const merged = [...kept, ...fresh.map((g) => makeOrderItem({ name: g.name, price: g.price, link: g.link }))];
+  return { items: merged.length > 0 ? merged : [makeOrderItem()], skipped: generated.length - fresh.length };
 }
 
 /** Items that will be saved: those with a name. */
@@ -106,10 +166,21 @@ export function validateOrder(order: OrderForm, closingDateChanged = true): stri
       return `Ein Artikelname darf höchstens ${ORDER_ITEM_NAME_MAX} Zeichen lang sein.`;
     }
     if (Number.isNaN(parsePrice(item.price))) return `Ungültiger Preis bei „${item.name.trim()}“ (z. B. 12,50).`;
+    const itemLinkError = linkError(item.link, item.name.trim());
+    if (itemLinkError) return itemLinkError;
   }
   const link = order.link.trim();
   if (link && link.length > POLL_LINK_MAX_LENGTH) return `Der Link darf höchstens ${POLL_LINK_MAX_LENGTH} Zeichen lang sein.`;
   if (link && !safePollLink(link)) return 'Der Link muss mit http:// oder https:// beginnen.';
+  return null;
+}
+
+/** Error message for an item link that cannot be saved; null when it is empty or fine. */
+export function linkError(text: string, itemName: string): string | null {
+  const link = text.trim();
+  if (!link) return null;
+  if (link.length > POLL_LINK_MAX_LENGTH) return `Der Link bei „${itemName}“ ist zu lang.`;
+  if (!safePollLink(link)) return `Der Link bei „${itemName}“ muss mit http:// oder https:// beginnen.`;
   return null;
 }
 
@@ -120,8 +191,48 @@ export function toOrderPayload(order: OrderForm): OrderPayload {
     description: order.description.trim() || null,
     link: order.link.trim() || null,
     closingDate: order.closingDate,
-    items: filledItems(order).map((item) => ({ id: item.id, name: item.name.trim(), price: parsePrice(item.price) })),
+    allowMemberItems: order.allowMemberItems,
+    items: filledItems(order).map((item) => ({
+      id: item.id, name: item.name.trim(), price: parsePrice(item.price), link: item.link.trim() || null,
+    })),
   };
+}
+
+// ── Product groups ("Hose S", "Hose M" → "Hose" with sizes S, M) ──────────
+
+export interface ItemGroup<T extends { name: string }> {
+  /** Shared name ("Hose"), or the whole name of a single item. */
+  name: string;
+  /** The items with their variant ("S"); variant is '' for a single item. */
+  items: Array<{ item: T; variant: string }>;
+}
+
+/**
+ * Groups neighbouring items whose names differ only in the last word, like the generated sizes
+ * "Hose S", "Hose M". Everything else stays a group of its own.
+ */
+export function groupOrderItems<T extends { name: string }>(items: T[]): Array<ItemGroup<T>> {
+  const split = (name: string) => {
+    const trimmed = name.trim();
+    const cut = trimmed.lastIndexOf(' ');
+    return cut > 0 ? { base: trimmed.slice(0, cut).trim(), variant: trimmed.slice(cut + 1) } : null;
+  };
+  const groups: Array<ItemGroup<T>> = [];
+  for (let i = 0; i < items.length;) {
+    const first = split(items[i].name);
+    let end = i + 1;
+    if (first) {
+      while (end < items.length && split(items[end].name)?.base.toLowerCase() === first.base.toLowerCase()) end++;
+    }
+    if (first && end - i >= 2) {
+      groups.push({ name: first.base, items: items.slice(i, end).map((item) => ({ item, variant: split(item.name)!.variant })) });
+    } else {
+      end = i + 1;
+      groups.push({ name: items[i].name, items: [{ item: items[i], variant: '' }] });
+    }
+    i = end;
+  }
+  return groups;
 }
 
 // ── Overview ──────────────────────────────────────────────────────────────

@@ -5,6 +5,24 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
+## [0.4.5] 19.12.2026
+
+Needs the matching backend (see its CHANGELOG): `POST /forum/order/items`, `DELETE /forum/order/item`,
+item links and `allowMemberItems`.
+
+### Added
+- Collective orders: "Mehrere Größen" creates one item per size (presets S–XL, XS–XXL, 36–46) with
+  one price and link. Items can have their own link.
+- Collective orders: the organizer can let members from Frischling up add items while the order is
+  open ("Artikel hinzufügen"); members can remove items they added until someone else orders them.
+- Collective orders: sizes of one product are grouped under a header with price and link, shown
+  as a compact table on wider screens.
+
+### Fixed
+- Benutzerverwaltung on phones: one card per user with labelled controls instead of an 800 px table.
+- Collective orders on phones: item names keep the full width in the editor, dialogs open full
+  screen and the order card uses less padding.
+
 ## [0.4.4] 16.12.2026
 
 Needs the matching backend (see its CHANGELOG): new endpoints for answer likes, answer positions,
