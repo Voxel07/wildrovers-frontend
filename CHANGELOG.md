@@ -22,6 +22,12 @@ item links and `allowMemberItems`.
 - Benutzerverwaltung on phones: one card per user with labelled controls instead of an 800 px table.
 - Collective orders on phones: item names keep the full width in the editor, dialogs open full
   screen and the order card uses less padding.
+- Editing a collective order that the organizer closes by hand now keeps "Manuell durch den Organisator" selected
+  instead of switching to a fixed date.
+
+### Changed
+- Docker build stage on Bun 1.5.0 (was 1.4.5).
+
 
 ## [0.4.4] 16.12.2026
 

@@ -63,7 +63,8 @@ export function orderFromServer(order: CollectiveOrder): OrderForm {
     title: order.title,
     description: order.description ?? '',
     link: order.link ?? '',
-    closingDate: order.closingDate,
+    // JSON-B leaves out null fields: no closingDate means the organizer closes the order by hand.
+    closingDate: order.closingDate ?? null,
     allowMemberItems: Boolean(order.allowMemberItems),
     items: order.items.map((item) => makeOrderItem({
       id: item.id,

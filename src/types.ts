@@ -253,8 +253,8 @@ export interface CollectiveOrder {
   title: string;
   description: string | null;
   link: string | null;
-  /** yyyy-MM-dd, last day to sign up */
-  closingDate: string | null;
+  /** yyyy-MM-dd, last day to sign up; missing or null when the organizer closes it by hand. */
+  closingDate?: string | null;
   closed: boolean;
   closedAt: number | null;
   creatorId: number | null;

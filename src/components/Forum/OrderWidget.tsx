@@ -164,7 +164,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
   };
 
   const handleSaveEdit = async () => {
-    const validationError = validateOrder(editForm, editForm.closingDate !== order.closingDate);
+    const validationError = validateOrder(editForm, editForm.closingDate !== (order.closingDate ?? null));
     if (validationError) {
       alerts.current?.showAlert('warning', validationError);
       return;
