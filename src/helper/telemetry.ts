@@ -66,7 +66,9 @@ function config(): TelemetryConfig {
     clientToken: env.VITE_OPENOBSERVE_RUM_KEY,
     appId: env.VITE_OPENOBSERVE_APP_ID || 'wildrovers-frontend',
     org: env.VITE_OPENOBSERVE_ORG || 'default',
-    insecure: env.VITE_OPENOBSERVE_INSECURE_HTTP === 'true',
+    // Browsers block http:// requests from an https:// page (mixed content), so plain HTTP is
+    // only ever used for a page that is itself served over HTTP (local development).
+    insecure: env.VITE_OPENOBSERVE_INSECURE_HTTP === 'true' && window.location.protocol !== 'https:',
     enabled: env.VITE_OPENOBSERVE_ENABLED !== 'false',
   };
 }
@@ -143,6 +145,14 @@ export function initTelemetry(): void {
   } else {
     window.setTimeout(start, 2000);
   }
+}
+
+/**
+ * Reports an error that the app caught itself (and so the SDK never sees as uncaught). Nothing
+ * happens without consent or before monitoring has started.
+ */
+export function reportError(error: unknown, context?: Record<string, unknown>): void {
+  if (sdk) sdk.reportError(error, context);
 }
 
 /** Tags monitoring data with the logged-in account (applied once the SDK is running). */

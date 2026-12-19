@@ -17,12 +17,14 @@ origin_of() {
 }
 CSP_CONNECT_SOURCES="$(origin_of "${VITE_API_URL:-}")"
 if [ "${VITE_OPENOBSERVE_ENABLED:-true}" != "false" ] && [ -n "${VITE_OPENOBSERVE_SITE:-}" ]; then
+  OO_HOST="$(printf '%s' "${VITE_OPENOBSERVE_SITE}" | sed -E 's#^https?://##')"
+  # The page never sends plain HTTP from https:// (mixed content), so HTTPS is always allowed.
+  # INSECURE_HTTP=true additionally allows http:// for a page served over HTTP (local setups).
+  CSP_CONNECT_SOURCES="${CSP_CONNECT_SOURCES} $(origin_of "https://${OO_HOST}")"
   if [ "${VITE_OPENOBSERVE_INSECURE_HTTP:-false}" = "true" ]; then
-    OO_ORIGIN="http://${VITE_OPENOBSERVE_SITE}"
-  else
-    OO_ORIGIN="https://${VITE_OPENOBSERVE_SITE}"
+    echo "Warning: VITE_OPENOBSERVE_INSECURE_HTTP=true. Pages served over HTTPS still use https://${OO_HOST}." >&2
+    CSP_CONNECT_SOURCES="${CSP_CONNECT_SOURCES} $(origin_of "http://${OO_HOST}")"
   fi
-  CSP_CONNECT_SOURCES="${CSP_CONNECT_SOURCES} $(origin_of "$OO_ORIGIN")"
 fi
 CSP_CONNECT_SOURCES="$(printf '%s' "$CSP_CONNECT_SOURCES" | sed -E 's/^ +| +$//g')"
 

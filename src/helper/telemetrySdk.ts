@@ -74,6 +74,11 @@ export function start(config: TelemetryConfig): void {
   });
 }
 
+/** An error the app caught itself, as a RUM error (with the current view and session). */
+export function reportError(error: unknown, context?: object): void {
+  openobserveRum.addError(error, context);
+}
+
 export function setUser(user: TelemetryUser): void {
   openobserveRum.setUser({ ...user });
 }

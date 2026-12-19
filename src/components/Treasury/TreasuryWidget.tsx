@@ -33,6 +33,8 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
+import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutlineOutlined';
 
 // Eigene
 import useAuth from '../../context/useAuth';
@@ -66,6 +68,8 @@ interface TreasuryEntry {
   partyUserId: number | null;
   /** Payer (IN) or recipient (OUT); null for transfers. */
   partyName: string | null;
+  /** Spending paid straight to the shop or seller in partyName, not to a person. */
+  directPayment: boolean;
   recordedById: number | null;
   recordedByName: string;
   createdAt: number;
@@ -225,6 +229,11 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
       && (accountFilter === 'all' || e.account === accountFilter || e.toAccount === accountFilter)),
     [ledger, year, accountFilter],
   );
+
+  // Shops paid directly before, newest first: suggestions for the next direct payment.
+  const shops = useMemo(() => [...new Set((ledger?.entries ?? [])
+    .filter((e) => e.directPayment && e.partyName)
+    .map((e) => e.partyName as string))], [ledger]);
 
   // Income and spending leave out transfers. The change of a single account counts them.
   const sums = useMemo(() => {
@@ -431,6 +440,7 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
             load();
           }}
           recorder={auth.user ?? ''}
+          shops={shops}
         />
       )}
 
@@ -448,6 +458,7 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
             load();
           }}
           recorder={auth.user ?? ''}
+          shops={shops}
         />
       )}
 
@@ -523,6 +534,11 @@ const EntryRow = ({ entry, canEdit, onEdit, onDelete, onReceipts }: {
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
           {formatDate(entry.date)} · {from} → {to}
+          {entry.direction === 'OUT' && entry.directPayment && (
+            <Tooltip title="Direkt an den Händler bezahlt">
+              <StorefrontOutlinedIcon sx={{ fontSize: '1rem', ml: 0.75, verticalAlign: 'text-bottom' }} aria-label="Direktzahlung" />
+            </Tooltip>
+          )}
         </Typography>
         <Typography variant="caption" color="text.secondary">
           Gebucht von {entry.recordedByName}
@@ -571,13 +587,15 @@ interface EntryDialogProps {
   onSaved: (entry: TreasuryEntry, receiptErrors: string[]) => void;
   /** Name of the logged-in Vorstand/Admin, shown as who enters or changes the booking. */
   recorder: string;
+  /** Shops paid directly before, offered when a spending goes straight to a shop. */
+  shops: string[];
 }
 
 /**
  * Form for a new booking, or for changing one. The payer or recipient is a member from the list
  * or any typed name.
  */
-const EntryDialog = ({ entry, onClose, onSaved, recorder }: EntryDialogProps) => {
+const EntryDialog = ({ entry, onClose, onSaved, recorder, shops }: EntryDialogProps) => {
   const editing = !!entry;
   const [direction, setDirection] = useState<Direction>(entry?.direction ?? 'IN');
   const [account, setAccount] = useState<Account>(entry?.account ?? lastAccount);
@@ -597,12 +615,15 @@ const EntryDialog = ({ entry, onClose, onSaved, recorder }: EntryDialogProps) =>
     return entry.partyName;
   });
   const [partyText, setPartyText] = useState(entry?.partyName ?? '');
+  // Spending only: paid straight to a shop (e.g. where an order was placed) instead of to a person.
+  const [direct, setDirect] = useState(entry?.direction === 'OUT' && entry.directPayment);
   const [members, setMembers] = useState<Member[]>([]);
   const [receipts, setReceipts] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const transfer = direction === 'TRANSFER';
+  const directPayment = direction === 'OUT' && direct;
   const memberFee = direction === 'IN' && category === 'MEMBER_FEE';
   const feeYearValid = /^\d{4}$/.test(feeYear) && Number(feeYear) >= 2000 && Number(feeYear) <= new Date().getFullYear() + 2;
 
@@ -621,6 +642,14 @@ const EntryDialog = ({ entry, onClose, onSaved, recorder }: EntryDialogProps) =>
     else setDescription('');
   };
 
+  // The recipient field means something else in each mode, so switching starts it empty.
+  const changeRecipient = (next: 'person' | 'shop' | null) => {
+    if (!next || (next === 'shop') === direct) return;
+    setDirect(next === 'shop');
+    setParty(null);
+    setPartyText('');
+  };
+
   const changeDirection = (next: Direction | null) => {
     if (!next) return;
     setDirection(next);
@@ -630,7 +659,7 @@ const EntryDialog = ({ entry, onClose, onSaved, recorder }: EntryDialogProps) =>
 
   const parsedAmount = parseAmount(amount);
   // A member picked from the list, or the text typed into the field.
-  const partyName = typeof party === 'object' && party ? party.userName : partyText.trim();
+  const partyName = !directPayment && typeof party === 'object' && party ? party.userName : partyText.trim();
   const accountLabel = transfer ? 'Von Konto' : direction === 'IN' ? 'Auf welches Konto?' : 'Von welchem Konto?';
   const partyLabel = direction === 'IN' ? 'Von wem kam das Geld?' : 'Wer hat das Geld bekommen?';
 
@@ -640,7 +669,11 @@ const EntryDialog = ({ entry, onClose, onSaved, recorder }: EntryDialogProps) =>
     if (!date) { setError('Bitte ein Datum angeben.'); return; }
     if (memberFee && !feeYearValid) { setError('Bitte ein gültiges Beitragsjahr angeben.'); return; }
     if (!description.trim()) { setError('Bitte angeben, wofür das Geld ist.'); return; }
-    if (!transfer && !partyName) { setError(direction === 'IN' ? 'Bitte angeben, von wem das Geld kam.' : 'Bitte angeben, wer das Geld bekommen hat.'); return; }
+    if (!transfer && !partyName) {
+      setError(direction === 'IN' ? 'Bitte angeben, von wem das Geld kam.'
+        : directPayment ? 'Bitte angeben, wo bezahlt wurde.' : 'Bitte angeben, wer das Geld bekommen hat.');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -652,8 +685,9 @@ const EntryDialog = ({ entry, onClose, onSaved, recorder }: EntryDialogProps) =>
         date,
         category,
         description: description.trim(),
-        partyUserId: !transfer && typeof party === 'object' && party ? party.id : null,
+        partyUserId: !transfer && !directPayment && typeof party === 'object' && party ? party.id : null,
         partyName: transfer ? null : partyName,
+        directPayment,
         feeYear: memberFee ? Number(feeYear) : null,
       };
       if (entry) {
@@ -787,7 +821,43 @@ const EntryDialog = ({ entry, onClose, onSaved, recorder }: EntryDialogProps) =>
             fullWidth
           />
 
-          {!transfer && (
+          {direction === 'OUT' && (
+            <ToggleButtonGroup
+              exclusive
+              fullWidth
+              size="small"
+              value={direct ? 'shop' : 'person'}
+              onChange={(_, v: 'person' | 'shop' | null) => changeRecipient(v)}
+              aria-label="Wohin ging das Geld?"
+            >
+              <ToggleButton value="person">
+                <PersonOutlineIcon fontSize="small" sx={{ mr: 1 }} /> An eine Person
+              </ToggleButton>
+              <ToggleButton value="shop">
+                <StorefrontOutlinedIcon fontSize="small" sx={{ mr: 1 }} /> Direkt an Händler
+              </ToggleButton>
+            </ToggleButtonGroup>
+          )}
+
+          {directPayment && (
+            <Autocomplete<string, false, false, true>
+              freeSolo
+              options={shops}
+              inputValue={partyText}
+              onInputChange={(_, v) => setPartyText(v)}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label="Wo wurde bezahlt?"
+                  required
+                  helperText="Shop oder Händler, z. B. wo die Bestellung aufgegeben wurde"
+                  slotProps={{ ...params.slotProps, htmlInput: { ...params.slotProps.htmlInput, maxLength: 100 } }}
+                />
+              )}
+            />
+          )}
+
+          {!transfer && !directPayment && (
             <Autocomplete<Member, false, false, true>
               freeSolo
               options={members}
@@ -813,7 +883,9 @@ const EntryDialog = ({ entry, onClose, onSaved, recorder }: EntryDialogProps) =>
                   {...params}
                   label={partyLabel}
                   required
-                  helperText="Mitglied aus der Liste wählen oder einen Namen eingeben (z. B. Händler)"
+                  helperText={direction === 'IN'
+                    ? 'Mitglied aus der Liste wählen oder einen Namen eingeben (z. B. Händler)'
+                    : 'Mitglied aus der Liste wählen oder einen Namen eingeben'}
                   slotProps={{ ...params.slotProps, htmlInput: { ...params.slotProps.htmlInput, maxLength: 100 } }}
                 />
               )}

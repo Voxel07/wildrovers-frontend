@@ -5,6 +5,23 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
+Needs the backend with `directPayment` on treasury bookings (after 0.4.4, see its CHANGELOG).
+
+### Added
+- Teamkasse: a spending can go "Direkt an Händler" instead of to a person, e.g. the shop where an
+  order was placed. The form then asks where it was paid and suggests shops paid directly before;
+  the booking shows a shop icon.
+
+### Fixed
+- A page that fails to load or render no longer leaves a blank page: it shows a message with
+  "Erneut versuchen" and "Seite neu laden", and the error is reported to monitoring (with consent).
+  A page chunk missing after a deploy reloads the page once by itself.
+- Forum search: an unreadable answer (e.g. a proxy error page) or an unreachable backend shows an
+  error with "Erneut versuchen" instead of a blank page.
+- Monitoring never sends plain HTTP from an HTTPS page (the browser blocks it as mixed content), even
+  with `VITE_OPENOBSERVE_INSECURE_HTTP=true`; the CSP now always allows the HTTPS origin of
+  `VITE_OPENOBSERVE_SITE`. Production should set `VITE_OPENOBSERVE_INSECURE_HTTP=false`.
+
 ## [0.4.5] 19.12.2026
 
 Needs the matching backend 0.4.4 (see its CHANGELOG): `POST /forum/order/items`,

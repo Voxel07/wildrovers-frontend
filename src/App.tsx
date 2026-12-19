@@ -41,6 +41,7 @@ const Team = lazy(() => import('./Pages/Team/Team'));
 //user Feedback
 import { AlertsManager, AlertsContext, type AlertsHandle } from './components/utils/AlertsManager';
 import MonitoringConsent from './components/utils/MonitoringConsent';
+import PageErrorBoundary from './components/utils/PageErrorBoundary';
 
 const AUTHENTICATED_ROLES = ["Besucher", "Frischling", "Mitglied", "Vorstand", "Admin"];
 
@@ -72,6 +73,8 @@ function App() {
             <Navbar />
             <AlertsManager ref={alertsManagerRef} />
             <Box component="main" sx={{ flex: '1 0 auto' }}>
+              {/* A page that fails to load or render shows a message instead of blanking the app. */}
+              <PageErrorBoundary key={location.pathname}>
               <Suspense fallback={null}>
               <Routes>
                 {/*Public Routes */}
@@ -120,6 +123,7 @@ function App() {
                 </Route>
               </Routes>
               </Suspense>
+              </PageErrorBoundary>
             </Box>
             <Footer />
             <MonitoringConsent />

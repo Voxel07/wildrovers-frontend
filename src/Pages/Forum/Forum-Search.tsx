@@ -12,8 +12,10 @@ import Alert from '@mui/material/Alert';
 import CircularProgress from '@mui/material/CircularProgress';
 import Pagination from '@mui/material/Pagination';
 import Chip from '@mui/material/Chip';
+import Button from '@mui/material/Button';
 
-import api, { extractErrorMessage } from '../../helper/api';
+import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
+import { reportError } from '../../helper/telemetry';
 import { convertTimestamp } from '../../helper/converter';
 import useAuth from '../../context/useAuth';
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
@@ -21,6 +23,21 @@ import ForumSearchField from '../../components/Forum/ForumSearchField';
 import type { ForumSearchHit } from '../../types';
 
 const PAGE_SIZE = 20;
+
+/** The answer of GET /forum/search: a list of hits. Anything else (an error page, a cut-off body) is rejected. */
+function parseHits(data: unknown): ForumSearchHit[] | null {
+  if (!Array.isArray(data)) return null;
+  return data.filter((hit): hit is ForumSearchHit => !!hit && typeof hit === 'object' && typeof (hit as ForumSearchHit).postId === 'number');
+}
+
+/** A short message for the reader; server error pages (HTML) are not shown as text. */
+function searchErrorMessage(err: unknown): string {
+  const status = getErrorStatus(err);
+  if (status === 429) return 'Zu viele Suchanfragen. Bitte warte einen Moment.';
+  if (status === undefined || status >= 500) return 'Die Suche ist gerade nicht erreichbar.';
+  const message = extractErrorMessage(err);
+  return message.trimStart().startsWith('<') || message.length > 300 ? 'Die Suche ist fehlgeschlagen.' : message;
+}
 
 /** Search results for /Forum/Suche?q=…, one entry per post. */
 export default function ForumSearch() {
@@ -32,6 +49,8 @@ export default function ForumSearch() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Bumped by "Erneut versuchen" to run the same search again.
+  const [attempt, setAttempt] = useState(0);
 
   // Reloaded when the viewer changes: which posts are found depends on the role.
   useEffect(() => {
@@ -45,17 +64,27 @@ export default function ForumSearch() {
     setError(null);
     api.get<ForumSearchHit[]>('/forum/search', { params: { q: query, page: page - 1, size: PAGE_SIZE }, signal: controller.signal })
       .then(res => {
-        setHits(res.data ?? []);
-        setTotal(Number(res.headers?.['x-total-count'] ?? res.data?.length ?? 0));
+        const parsed = parseHits(res.data);
+        if (!parsed) {
+          // E.g. a proxy error page answered with 200: show an error instead of failing to render.
+          reportError(new Error('Unexpected forum search response'), { status: res.status, type: typeof res.data });
+          setHits([]);
+          setTotal(0);
+          setError('Die Suche hat keine gültige Antwort geliefert.');
+        } else {
+          const counted = Number(res.headers?.['x-total-count']);
+          setHits(parsed);
+          setTotal(Number.isFinite(counted) && counted >= parsed.length ? counted : parsed.length);
+        }
         setLoading(false);
       })
       .catch(err => {
-        if (err.code === 'ERR_CANCELED') return;
-        setError(extractErrorMessage(err));
+        if (err?.code === 'ERR_CANCELED') return;
+        setError(searchErrorMessage(err));
         setLoading(false);
       });
     return () => controller.abort();
-  }, [query, page, ready, auth.userId, auth.roles]);
+  }, [query, page, ready, auth.userId, auth.roles, attempt]);
 
   const pageCount = Math.ceil(total / PAGE_SIZE);
 
@@ -69,7 +98,15 @@ export default function ForumSearch() {
         <ForumSearchField initialValue={query} autoFocus={!query} />
       </Box>
 
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {error && (
+        <Alert
+          severity="error"
+          sx={{ mb: 2 }}
+          action={<Button color="inherit" size="small" onClick={() => setAttempt(a => a + 1)}>Erneut versuchen</Button>}
+        >
+          {error}
+        </Alert>
+      )}
       {query.trim().length > 0 && query.trim().length < 2 && (
         <Alert severity="info">Bitte gib mindestens 2 Zeichen ein.</Alert>
       )}
@@ -96,7 +133,7 @@ export default function ForumSearch() {
                         {hit.title}
                       </Typography>
                       <Typography variant="body2" color="text.secondary" sx={{ my: 0.5, overflowWrap: 'anywhere' }}>
-                        {hit.snippet?.replace(/\u00a0/g, ' ')}
+                        {typeof hit.snippet === 'string' ? hit.snippet.replace(/\u00a0/g, ' ') : ''}
                       </Typography>
                       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
                         <Typography variant="caption" color="text.secondary">
