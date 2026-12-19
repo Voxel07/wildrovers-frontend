@@ -27,8 +27,8 @@ the user.
 - Profil: everyone sets the banner of their team card ("Banner auf der Team-Seite"): up to 15
   characters of text and a color from 8 presets or a custom one, with a live preview. The Team page
   shows it with readable text on light and dark colors; admins without a banner keep "Admin".
-- Profil: everyone can set "Mitglied seit" (empty keeps the registration date). The Team page counts
-  the time in the team from it.
+- Profil: everyone can set "Mitglied seit"; the field is prefilled with the registration date, and
+  leaving that or an empty field keeps following it. The Team page counts the time in the team from it.
 
 ### Fixed
 - Benutzerverwaltung on phones: one card per user with labelled controls instead of an 800 px table.
@@ -47,6 +47,9 @@ the user.
 - Benutzerverwaltung: Aktiv, Gesperrt, Beitrag bezahlt and Kategorie & Thema are set in a status dialog
   opened from one button per user. The table fits from 1200 px without scrolling sideways (icon
   buttons for Speichern/Löschen below 1400 px); narrower screens get one card per user.
+- Profil: Geburtsdatum sits directly under the e-mail address and the banner at the bottom of the
+  card; the fee icon stays grey like the other icons. On phones the card has less padding, so date
+  fields with a value fit next to their clear and calendar buttons.
 
 ## [0.4.4] 16.12.2026
 

@@ -8,6 +8,8 @@ import { DateField } from '../../components/utils/DateFields';
 import { formatDate } from '../../helper/dateFormat';
 
 const formatIsoToday = () => new Date().toLocaleDateString('sv-SE');
+/** yyyy-MM-dd of the registration (epoch ms), the default "Mitglied seit"; '' when unknown. */
+const registrationDay = (regDate: number | null | undefined) => (regDate ? new Date(regDate).toLocaleDateString('sv-SE') : '');
 
 // Mui
 import Container from '@mui/material/Container';
@@ -197,7 +199,8 @@ export default function Profile() {
         setEditData({
           phrase: response.data.phrase || '',
           birthday: response.data.birthday || '',
-          joinedOn: response.data.joinedOn || '',
+          // Prefilled with the registration date, which is shown while no join date is set.
+          joinedOn: response.data.joinedOn || registrationDay(response.data.regDate),
           ribbon: response.data.ribbon || '',
           ribbonColor: response.data.ribbonColor || '',
           firstName: response.data.firstName || '',
@@ -448,7 +451,9 @@ export default function Profile() {
     const cleanedData = {
       ...editData,
       birthday: editData.birthday || null,
-      joinedOn: editData.joinedOn || null,
+      // The prefilled registration date stays "not set", so the profile keeps following it.
+      joinedOn: editData.joinedOn && !(!profile?.joinedOn && editData.joinedOn === registrationDay(profile?.regDate))
+        ? editData.joinedOn : null,
       ribbon: editData.ribbon.trim() || null,
       ribbonColor: editData.ribbonColor || null,
       phrase: editData.phrase || null
@@ -562,7 +567,7 @@ export default function Profile() {
                 setEditData({
                   phrase: profile.phrase || '',
                   birthday: profile.birthday || '',
-                  joinedOn: profile.joinedOn || '',
+                  joinedOn: profile.joinedOn || registrationDay(profile.regDate),
                   ribbon: profile.ribbon || '',
                   ribbonColor: profile.ribbonColor || '',
                   firstName: profile.firstName || '',
@@ -694,7 +699,8 @@ export default function Profile() {
         {/* Profile Details Right */}
         <Grid size={{ xs: 12, md: 8 }}>
           <Card sx={{ border: '1px solid rgba(255, 255, 255, 0.08)', height: '100%' }}>
-            <CardContent sx={{ p: 4 }}>
+            {/* Less padding on phones, so filled date fields (value, clear and calendar button) fit */}
+            <CardContent sx={{ p: { xs: 2.5, sm: 4 } }}>
               <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 3 }}>
                 Benutzerinformationen
               </Typography>
@@ -702,7 +708,7 @@ export default function Profile() {
                 <Box>
                   <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
                     <PersonIcon color="action" />
-                    <Box sx={{ width: '100%' }}>
+                    <Box sx={{ width: '100%', minWidth: 0 }}>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                         Benutzername
                       </Typography>
@@ -724,13 +730,11 @@ export default function Profile() {
                     </Box>
                   </Stack>
                 </Box>
-
                 <Divider />
-
                 <Box>
                   <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
                     <PersonIcon color="action" />
-                    <Box sx={{ width: '100%' }}>
+                    <Box sx={{ width: '100%', minWidth: 0 }}>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                         Vollständiger Name
                       </Typography>
@@ -761,13 +765,11 @@ export default function Profile() {
                     </Box>
                   </Stack>
                 </Box>
-
                 <Divider />
-
                 <Box>
                   <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
                     <EmailIcon color="action" />
-                    <Box sx={{ width: '100%' }}>
+                    <Box sx={{ width: '100%', minWidth: 0 }}>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                         E-Mail-Adresse
                       </Typography>
@@ -819,13 +821,38 @@ export default function Profile() {
                     </Box>
                   </Stack>
                 </Box>
-
                 <Divider />
-
+                {/* Birthday */}
                 <Box>
                   <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
                     <CalendarMonthIcon color="action" />
-                    <Box sx={{ width: '100%' }}>
+                    <Box sx={{ width: '100%', minWidth: 0 }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                        Geburtsdatum
+                      </Typography>
+                      {!editMode ? (
+                        <Typography variant="body1" sx={{ fontWeight: 'medium' }}>
+                          {profile.birthday ? formatDate(profile.birthday) : 'Nicht hinterlegt'}
+                        </Typography>
+                      ) : (
+                        <DateField
+                          name="birthday"
+                          fullWidth
+                          size="small"
+                          value={editData.birthday}
+                          onChange={value => setEditData(data => ({ ...data, birthday: value }))}
+                          max={formatIsoToday()}
+                          sx={{ mt: 1 }}
+                        />
+                      )}
+                    </Box>
+                  </Stack>
+                </Box>
+                <Divider />
+                <Box>
+                  <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+                    <CalendarMonthIcon color="action" />
+                    <Box sx={{ width: '100%', minWidth: 0 }}>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                         Mitglied seit
                       </Typography>
@@ -841,16 +868,14 @@ export default function Profile() {
                           value={editData.joinedOn}
                           onChange={value => setEditData(data => ({ ...data, joinedOn: value }))}
                           max={formatIsoToday()}
-                          helperText={`Leer lassen für das Registrierungsdatum (${convertTimestamp(profile.regDate, true)})`}
+                          helperText={`Vorbelegt mit dem Registrierungsdatum (${convertTimestamp(profile.regDate, true)}); leeren setzt darauf zurück`}
                           sx={{ mt: 1 }}
                         />
                       )}
                     </Box>
                   </Stack>
                 </Box>
-
                 <Divider />
-
                 <Box>
                   <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
                     <ShieldIcon color="action" />
@@ -864,12 +889,10 @@ export default function Profile() {
                     </Box>
                   </Stack>
                 </Box>
-
                 <Divider />
-
                 <Box>
                   <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-                    <WorkspacePremiumIcon color={profile.hasPaidCurrentYear ? "success" : "action"} />
+                    <WorkspacePremiumIcon color="action" />
                     <Box>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                         Mitgliedsbeitrag {new Date().getFullYear()}
@@ -910,16 +933,12 @@ export default function Profile() {
                     </Box>
                   </Stack>
                 </Box>
-
-
-
                 <Divider />
-
                 {/* Phrase (Motto) */}
                 <Box>
                   <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
                     <AutoAwesomeIcon color="action" />
-                    <Box sx={{ width: '100%' }}>
+                    <Box sx={{ width: '100%', minWidth: 0 }}>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                         Motto / Spruch
                       </Typography>
@@ -935,67 +954,6 @@ export default function Profile() {
                           variant="outlined"
                           value={editData.phrase}
                           onChange={handleEditChange}
-                          sx={{ mt: 1 }}
-                        />
-                      )}
-                    </Box>
-                  </Stack>
-                </Box>
-
-                <Divider />
-
-                {/* Banner on the team card */}
-                <Box>
-                  <Stack direction="row" spacing={2} sx={{ alignItems: editMode ? 'flex-start' : 'center' }}>
-                    <BookmarkIcon color="action" sx={editMode ? { mt: 0.5 } : undefined} />
-                    <Box sx={{ width: '100%', minWidth: 0 }}>
-                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                        Banner auf der Team-Seite
-                      </Typography>
-                      {!editMode ? (
-                        <RibbonPreview
-                          text={profile.ribbon || ''}
-                          color={profile.ribbonColor ?? null}
-                          placeholder={profile.role === 'Admin' ? 'Admin' : undefined}
-                        />
-                      ) : (
-                        <ProfileRibbonEditor
-                          text={editData.ribbon}
-                          color={editData.ribbonColor}
-                          placeholder={profile.role === 'Admin' ? 'Admin' : undefined}
-                          onChange={(value) => setEditData(data => ({
-                            ...data,
-                            ...(value.text !== undefined ? { ribbon: value.text } : {}),
-                            ...(value.color !== undefined ? { ribbonColor: value.color } : {}),
-                          }))}
-                        />
-                      )}
-                    </Box>
-                  </Stack>
-                </Box>
-
-                <Divider />
-
-                {/* Birthday */}
-                <Box>
-                  <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-                    <CalendarMonthIcon color="action" />
-                    <Box sx={{ width: '100%' }}>
-                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                        Geburtsdatum
-                      </Typography>
-                      {!editMode ? (
-                        <Typography variant="body1" sx={{ fontWeight: 'medium' }}>
-                          {profile.birthday ? formatDate(profile.birthday) : 'Nicht hinterlegt'}
-                        </Typography>
-                      ) : (
-                        <DateField
-                          name="birthday"
-                          fullWidth
-                          size="small"
-                          value={editData.birthday}
-                          onChange={value => setEditData(data => ({ ...data, birthday: value }))}
-                          max={formatIsoToday()}
                           sx={{ mt: 1 }}
                         />
                       )}
@@ -1062,6 +1020,38 @@ export default function Profile() {
                     )}
                   </>
                 )}
+
+                <Divider />
+
+                {/* Banner on the team card */}
+                <Box>
+                  <Stack direction="row" spacing={2} sx={{ alignItems: editMode ? 'flex-start' : 'center' }}>
+                    <BookmarkIcon color="action" sx={editMode ? { mt: 0.5 } : undefined} />
+                    <Box sx={{ width: '100%', minWidth: 0 }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                        Banner auf der Team-Seite
+                      </Typography>
+                      {!editMode ? (
+                        <RibbonPreview
+                          text={profile.ribbon || ''}
+                          color={profile.ribbonColor ?? null}
+                          placeholder={profile.role === 'Admin' ? 'Admin' : undefined}
+                        />
+                      ) : (
+                        <ProfileRibbonEditor
+                          text={editData.ribbon}
+                          color={editData.ribbonColor}
+                          placeholder={profile.role === 'Admin' ? 'Admin' : undefined}
+                          onChange={(value) => setEditData(data => ({
+                            ...data,
+                            ...(value.text !== undefined ? { ribbon: value.text } : {}),
+                            ...(value.color !== undefined ? { ribbonColor: value.color } : {}),
+                          }))}
+                        />
+                      )}
+                    </Box>
+                  </Stack>
+                </Box>
               </Stack>
             </CardContent>
           </Card>
