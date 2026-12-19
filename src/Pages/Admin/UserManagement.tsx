@@ -12,6 +12,7 @@ import CardContent from '@mui/material/CardContent';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import Button from '@mui/material/Button';
+import IconButton from '@mui/material/IconButton';
 import Switch from '@mui/material/Switch';
 import Select from '@mui/material/Select';
 import MenuItem from '@mui/material/MenuItem';
@@ -39,6 +40,11 @@ import TableRow from '@mui/material/TableRow';
 import TablePagination from '@mui/material/TablePagination';
 import BlockIcon from '@mui/icons-material/Block';
 import HowToRegIcon from '@mui/icons-material/HowToReg';
+import TuneIcon from '@mui/icons-material/Tune';
+import SearchIcon from '@mui/icons-material/Search';
+import ClearIcon from '@mui/icons-material/Clear';
+import TextField from '@mui/material/TextField';
+import InputAdornment from '@mui/material/InputAdornment';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 import ForumActivityOverview from '../../components/User/ForumActivityOverview';
@@ -108,6 +114,9 @@ export default function UserManagement() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [listRevision, setListRevision] = useState(0);
+  // What is typed, and the search sent to the server a moment after typing stops.
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
   const [totalUsers, setTotalUsers] = useState(0);
   const [attendedEventTitles, setAttendedEventTitles] = useState<Record<number, string[]>>({});
   const [showForumActivity, setShowForumActivity] = useState(false);
@@ -134,13 +143,16 @@ export default function UserManagement() {
 
   const isAuthorized = auth.isAuthenticated && (auth.roles === 'Admin' || auth.roles === 'Vorstand');
   const isVorstand = auth?.roles === 'Vorstand';
-  // Below md the table would need 800 px; phones get one card per user instead.
-  const compact = useMediaQuery(useTheme().breakpoints.down('md'));
+  // The table needs about 1150 px; narrower screens get one card per user instead, so the
+  // table never scrolls sideways. Up to 1400 px the actions are icon buttons to save width.
+  const theme = useTheme();
+  const compact = useMediaQuery(theme.breakpoints.down('lg'));
+  const iconActions = useMediaQuery(theme.breakpoints.down(1400));
 
   const fetchUsers = useCallback(() => {
     const requestId = ++userRequestId.current;
     setLoading(true);
-    api.get<UserPage>('/user/page', { params: { page, size: pageSize, year: new Date().getFullYear() } })
+    api.get<UserPage>('/user/page', { params: { page, size: pageSize, year: new Date().getFullYear(), q: search || undefined } })
       .then(({ data }) => {
         if (requestId !== userRequestId.current) return;
         setUsers(data.items);
@@ -157,7 +169,14 @@ export default function UserManagement() {
       .finally(() => {
         if (requestId === userRequestId.current) setLoading(false);
       });
-  }, [alertsManagerRef, page, pageSize]);
+  }, [alertsManagerRef, page, pageSize, search]);
+
+  useEffect(() => {
+    const value = searchInput.trim().slice(0, 100);
+    if (value === search) return;
+    const timer = window.setTimeout(() => { setSearch(value); setPage(0); }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, search]);
 
   useEffect(() => {
     if (!auth.isAuthenticated) {
@@ -182,23 +201,8 @@ export default function UserManagement() {
     setUsers(prev => prev.map(u => u.id === userId ? { ...u, role: newRole } : u));
   };
 
-  const handleToggleActive = (userId: number, currentVal: boolean | undefined) => {
-    setUsers(prev => prev.map(u => u.id === userId ? { ...u, active: !currentVal, isActive: !currentVal } : u));
-  };
-
-  const handleToggleFeePaid = (userId: number, currentVal: boolean | undefined) => {
-    setUsers(prev => prev.map(u => u.id === userId ? { ...u, hasPaidCurrentYear: !currentVal } : u));
-  };
-
-  const handleToggleCanCreateCategory = (userId: number, currentVal: boolean | undefined) => {
-    setUsers(prev => prev.map(u => u.id === userId ? { ...u, canCreateCategory: !currentVal } : u));
-  };
-
-  const handleToggleBlocked = (userId: number, currentVal: boolean | undefined) => {
-    setUsers(prev => prev.map(u => u.id === userId ? { ...u, isBlocked: !currentVal } : u));
-  };
-
-  const handleSaveUser = (user: User) => {
+  /** Saves the user; resolves to true on success. */
+  const handleSaveUser = (user: User): Promise<boolean> => {
     setSavingId(user.id);
     const activeVal = user.isActive !== undefined ? user.isActive : user.active;
     const payload = {
@@ -215,19 +219,31 @@ export default function UserManagement() {
       canCreateCategory: !!user.canCreateCategory
     };
 
-    api.post('/user', payload)
+    return api.post('/user', payload)
       .then(() => {
         alertsManagerRef.current?.showAlert('success', `Benutzer ${user.userName} erfolgreich aktualisiert.`);
+        return true;
       })
       .catch(err => {
         console.error("Error updating user", err);
         const msg = extractErrorMessage(err) || 'Fehler beim Speichern.';
         alertsManagerRef.current?.showAlert('error', `Speichern fehlgeschlagen: ${msg}`);
         setListRevision(value => value + 1);
+        return false;
       })
       .finally(() => {
         setSavingId(null);
       });
+  };
+
+  /** Status dialog: Aktiv, Gesperrt, Beitrag bezahlt and Kategorie & Thema of one user. */
+  const [statusDraft, setStatusDraft] = useState<User | null>(null);
+
+  const handleStatusSave = async () => {
+    if (!statusDraft) return;
+    const draft = statusDraft;
+    setUsers(prev => prev.map(u => u.id === draft.id ? draft : u));
+    if (await handleSaveUser(draft)) setStatusDraft(null);
   };
 
   const handleDeleteClick = (user: User) => {
@@ -343,41 +359,23 @@ export default function UserManagement() {
           </span>
         </Tooltip>
       ),
-      active: (
-        <Switch
-          checked={active}
-          onChange={() => handleToggleActive(user.id, active)}
-          color="success"
-          disabled={lockedAdmin}
-          slotProps={{ input: { 'aria-label': `${user.userName} aktiv` } }}
-        />
-      ),
-      blocked: (
-        <Switch
-          checked={!!user.isBlocked}
-          onChange={() => handleToggleBlocked(user.id, !!user.isBlocked)}
-          color="error"
-          disabled={lockedAdmin}
-          slotProps={{ input: { 'aria-label': `${user.userName} gesperrt` } }}
-        />
-      ),
-      feePaid: (
-        <Switch
-          checked={!!user.hasPaidCurrentYear}
-          onChange={() => handleToggleFeePaid(user.id, !!user.hasPaidCurrentYear)}
-          color="primary"
-          disabled={lockedAdmin}
-          slotProps={{ input: { 'aria-label': `${user.userName} Beitrag bezahlt` } }}
-        />
-      ),
-      category: (
-        <Switch
-          checked={user.role === 'Besucher' ? !!user.canCreateCategory : true}
-          onChange={() => handleToggleCanCreateCategory(user.id, !!user.canCreateCategory)}
-          disabled={user.role !== 'Besucher'}
-          color="warning"
-          slotProps={{ input: { 'aria-label': `${user.userName} darf Kategorie und Thema anlegen` } }}
-        />
+      status: (
+        <Tooltip title="Status ändern">
+          <Button
+            variant="outlined"
+            color={user.isBlocked ? 'error' : active ? 'inherit' : 'warning'}
+            size="small"
+            startIcon={<TuneIcon />}
+            onClick={() => setStatusDraft({ ...user, isActive: active, active })}
+            aria-label={`Status von ${user.userName} ändern`}
+            sx={{ whiteSpace: 'nowrap', borderColor: 'rgba(255,255,255,0.2)', textTransform: 'none' }}
+          >
+            {[
+              user.isBlocked ? 'Gesperrt' : active ? 'Aktiv' : 'Inaktiv',
+              user.hasPaidCurrentYear ? 'bezahlt' : 'offen',
+            ].join(' · ')}
+          </Button>
+        </Tooltip>
       ),
       events: (
         <Tooltip title={attendedEventTitles[user.id]?.join(', ') || 'Keine Events in diesem Jahr'}>
@@ -390,7 +388,21 @@ export default function UserManagement() {
           />
         </Tooltip>
       ),
-      save: (
+      save: iconActions && !compact ? (
+        <Tooltip title="Speichern">
+          <span>
+            <IconButton
+              color="primary"
+              size="small"
+              aria-label={`${user.userName} speichern`}
+              onClick={() => handleSaveUser(user)}
+              disabled={savingId !== null || deletingId === user.id || lockedAdmin}
+            >
+              {savingId === user.id ? <CircularProgress size={18} color="inherit" /> : <SaveIcon fontSize="small" />}
+            </IconButton>
+          </span>
+        </Tooltip>
+      ) : (
         <Button
           variant="contained"
           color="primary"
@@ -402,7 +414,21 @@ export default function UserManagement() {
           Speichern
         </Button>
       ),
-      remove: (
+      remove: iconActions && !compact ? (
+        <Tooltip title="Löschen">
+          <span>
+            <IconButton
+              color="error"
+              size="small"
+              aria-label={`${user.userName} löschen`}
+              onClick={() => handleDeleteClick(user)}
+              disabled={savingId !== null || deletingId !== null || lockedAdmin}
+            >
+              {deletingId === user.id ? <CircularProgress size={18} color="inherit" /> : <DeleteIcon fontSize="small" />}
+            </IconButton>
+          </span>
+        </Tooltip>
+      ) : (
         <Button
           variant="outlined"
           color="error"
@@ -460,10 +486,7 @@ export default function UserManagement() {
             </Stack>
             <LabeledControl label="Rolle">{c.role}</LabeledControl>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, columnGap: 3 }}>
-              <LabeledControl label="Aktiv">{c.active}</LabeledControl>
-              <LabeledControl label="Gesperrt">{c.blocked}</LabeledControl>
-              <LabeledControl label="Beitrag bezahlt">{c.feePaid}</LabeledControl>
-              <LabeledControl label="Kategorie & Thema">{c.category}</LabeledControl>
+              <LabeledControl label="Status">{c.status}</LabeledControl>
               <LabeledControl label="Events besucht">{c.events}</LabeledControl>
             </Box>
             <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', mt: 1 }}>
@@ -474,7 +497,9 @@ export default function UserManagement() {
         );
       })}
       {users.length === 0 && (
-        <Typography color="text.secondary" sx={{ py: 6, textAlign: 'center' }}>Keine Benutzer gefunden.</Typography>
+        <Typography color="text.secondary" sx={{ py: 6, textAlign: 'center' }}>
+          {search ? `Keine Benutzer zu „${search}“ gefunden.` : 'Keine Benutzer gefunden.'}
+        </Typography>
       )}
     </Stack>
   );
@@ -543,6 +568,28 @@ export default function UserManagement() {
 
       <Card sx={{ border: '1px solid rgba(255, 255, 255, 0.08)', bgcolor: 'background.paper', borderRadius: 2 }}>
         <CardContent sx={{ p: 0 }}>
+          <Box sx={{ p: 2, borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
+            <TextField
+              size="small"
+              placeholder="Nach Benutzername oder Name suchen"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              sx={{ width: { xs: '100%', sm: 360 } }}
+              slotProps={{
+                htmlInput: { maxLength: 100, 'aria-label': 'Benutzer suchen' },
+                input: {
+                  startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
+                  endAdornment: searchInput ? (
+                    <InputAdornment position="end">
+                      <IconButton size="small" aria-label="Suche löschen" onClick={() => setSearchInput('')}>
+                        <ClearIcon fontSize="small" />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : undefined,
+                },
+              }}
+            />
+          </Box>
           {loading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
               <CircularProgress />
@@ -555,7 +602,12 @@ export default function UserManagement() {
           ) : (
             <>
               <TableContainer>
-              <Table sx={{ minWidth: 800 }}>
+              {/* Narrow cell padding and wrapping text, so all columns fit the card without scrolling */}
+              <Table sx={{
+                '& .MuiTableCell-root': { px: 1 },
+                '& .MuiTableCell-root:first-of-type': { pl: 2 },
+                '& .MuiTableCell-root:last-of-type': { pr: 2 },
+              }}>
                 <TableHead sx={{ borderBottom: '2px solid rgba(255, 255, 255, 0.08)' }}>
                   <TableRow>
                     <TableCell sx={{ fontWeight: 'bold' }}>ID</TableCell>
@@ -564,10 +616,7 @@ export default function UserManagement() {
                     <TableCell sx={{ fontWeight: 'bold' }}>E-Mail-Adresse</TableCell>
                     <TableCell sx={{ fontWeight: 'bold' }}>Rolle</TableCell>
                     <TableCell sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>Zuletzt online</TableCell>
-                    <TableCell align="center" sx={{ fontWeight: 'bold' }}>Status (Aktiv)</TableCell>
-                    <TableCell align="center" sx={{ fontWeight: 'bold' }}>Gesperrt</TableCell>
-                    <TableCell align="center" sx={{ fontWeight: 'bold' }}>Beitrag bezahlt</TableCell>
-                    <TableCell align="center" sx={{ fontWeight: 'bold' }}>Kategorie & Thema</TableCell>
+                    <TableCell align="center" sx={{ fontWeight: 'bold' }}>Status</TableCell>
                     <TableCell align="center" sx={{ fontWeight: 'bold' }}>Events besucht</TableCell>
                     <TableCell align="center" sx={{ fontWeight: 'bold' }}>Aktionen</TableCell>
                   </TableRow>
@@ -578,20 +627,17 @@ export default function UserManagement() {
                     return (
                       <TableRow key={user.id} hover sx={{ '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.01)' } }}>
                         <TableCell>{user.id}</TableCell>
-                        <TableCell sx={{ fontWeight: 'bold' }}>{user.userName}</TableCell>
+                        <TableCell sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}>{user.userName}</TableCell>
                         <TableCell>{user.firstName} {user.lastName}</TableCell>
-                        <TableCell>{user.email}</TableCell>
+                        <TableCell sx={{ overflowWrap: 'anywhere', minWidth: 140 }}>{user.email}</TableCell>
                         <TableCell>{c.role}</TableCell>
                         <TableCell>
                           <LastSeen user={user} now={loadedAt} />
                         </TableCell>
-                        <TableCell align="center">{c.active}</TableCell>
-                        <TableCell align="center">{c.blocked}</TableCell>
-                        <TableCell align="center">{c.feePaid}</TableCell>
-                        <TableCell align="center">{c.category}</TableCell>
+                        <TableCell align="center">{c.status}</TableCell>
                         <TableCell align="center">{c.events}</TableCell>
                         <TableCell align="center">
-                          <Stack direction="row" spacing={1} sx={{ justifyContent: 'center' }}>
+                          <Stack direction="row" spacing={iconActions ? 0.5 : 1} sx={{ justifyContent: 'center', flexWrap: 'nowrap' }}>
                             {c.save}
                             {c.remove}
                           </Stack>
@@ -601,8 +647,10 @@ export default function UserManagement() {
                   })}
                   {users.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={12} align="center" sx={{ py: 6 }}>
-                        <Typography color="text.secondary">Keine Benutzer gefunden.</Typography>
+                      <TableCell colSpan={9} align="center" sx={{ py: 6 }}>
+                        <Typography color="text.secondary">
+                          {search ? `Keine Benutzer zu „${search}“ gefunden.` : 'Keine Benutzer gefunden.'}
+                        </Typography>
                       </TableCell>
                     </TableRow>
                   )}
@@ -620,6 +668,85 @@ export default function UserManagement() {
         {showForumActivity ? 'Forum-Aktivität ausblenden' : 'Forum-Aktivität anzeigen'}
       </Button>
       {showForumActivity && <ForumActivityOverview key={activityRevision} />}
+
+      {/* Status Dialog */}
+      <Dialog
+        open={statusDraft !== null}
+        onClose={() => setStatusDraft(null)}
+        fullWidth
+        maxWidth="xs"
+        slotProps={{ paper: { sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 2 } } }}
+      >
+        {statusDraft && (() => {
+          const locked = isVorstand && statusDraft.role === 'Admin';
+          const update = (fields: Partial<User>) => setStatusDraft(prev => prev && { ...prev, ...fields });
+          const row = (label: string, hint: string | null, control: ReactNode) => (
+            <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between', py: 0.5 }}>
+              <Box>
+                <Typography variant="body2">{label}</Typography>
+                {hint && <Typography variant="caption" color="text.secondary">{hint}</Typography>}
+              </Box>
+              {control}
+            </Stack>
+          );
+          return (
+            <>
+              <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>Status von {statusDraft.userName}</DialogTitle>
+              <DialogContent dividers>
+                <Stack divider={<Divider flexItem sx={{ borderColor: 'rgba(255,255,255,0.06)' }} />}>
+                  {row('Aktiv', 'Inaktive Konten können sich nicht anmelden.', (
+                    <Switch
+                      checked={!!statusDraft.isActive}
+                      onChange={(e) => update({ isActive: e.target.checked, active: e.target.checked })}
+                      color="success"
+                      disabled={locked}
+                      slotProps={{ input: { 'aria-label': 'Aktiv' } }}
+                    />
+                  ))}
+                  {row('Gesperrt', null, (
+                    <Switch
+                      checked={!!statusDraft.isBlocked}
+                      onChange={(e) => update({ isBlocked: e.target.checked })}
+                      color="error"
+                      disabled={locked}
+                      slotProps={{ input: { 'aria-label': 'Gesperrt' } }}
+                    />
+                  ))}
+                  {row(`Beitrag ${new Date().getFullYear()} bezahlt`, null, (
+                    <Switch
+                      checked={!!statusDraft.hasPaidCurrentYear}
+                      onChange={(e) => update({ hasPaidCurrentYear: e.target.checked })}
+                      color="primary"
+                      disabled={locked}
+                      slotProps={{ input: { 'aria-label': 'Beitrag bezahlt' } }}
+                    />
+                  ))}
+                  {row('Kategorie & Thema anlegen', statusDraft.role === 'Besucher' ? 'Nur für Besucher einstellbar.' : 'Ab Frischling immer erlaubt.', (
+                    <Switch
+                      checked={statusDraft.role === 'Besucher' ? !!statusDraft.canCreateCategory : true}
+                      onChange={(e) => update({ canCreateCategory: e.target.checked })}
+                      disabled={locked || statusDraft.role !== 'Besucher'}
+                      color="warning"
+                      slotProps={{ input: { 'aria-label': 'Darf Kategorie und Thema anlegen' } }}
+                    />
+                  ))}
+                </Stack>
+              </DialogContent>
+              <DialogActions sx={{ px: 3, py: 2, gap: 1 }}>
+                <Button onClick={() => setStatusDraft(null)} color="inherit">Abbrechen</Button>
+                <Button
+                  variant="contained"
+                  startIcon={savingId === statusDraft.id ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
+                  onClick={handleStatusSave}
+                  disabled={locked || savingId !== null}
+                >
+                  Speichern
+                </Button>
+              </DialogActions>
+            </>
+          );
+        })()}
+      </Dialog>
 
       {/* Delete Confirmation Dialog */}
       <Dialog

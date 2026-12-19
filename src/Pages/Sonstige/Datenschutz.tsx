@@ -4,6 +4,7 @@ import Typography from '@mui/material/Typography';
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
 import Button from '@mui/material/Button';
+import Link from '@mui/material/Link';
 import {
   CONSENT_DENIED,
   CONSENT_GRANTED,
@@ -44,6 +45,26 @@ function MonitoringChoice() {
   );
 }
 
+// Assembled only on click, so the address is neither in the DOM nor as one string in the bundle.
+const MAIL_PARTS = ['wildroversbw', 'gmail.com'];
+
+function RevealEmail() {
+  const [email, setEmail] = React.useState<string | null>(null);
+  if (!email) {
+    return (
+      <Button
+        variant="text"
+        size="small"
+        onClick={() => setEmail(MAIL_PARTS.join('@'))}
+        sx={{ p: 0, minWidth: 0, textTransform: 'none', verticalAlign: 'baseline' }}
+      >
+        E-Mail-Adresse anzeigen
+      </Button>
+    );
+  }
+  return <Link href={`mailto:${email}`}>{email}</Link>;
+}
+
 const Datenschutz = () => {
   return (
     <Container maxWidth="md" sx={{ py: 6 }}>
@@ -64,7 +85,7 @@ const Datenschutz = () => {
           <Typography variant="body1" color="text.secondary">
             Wild Rovers Western e.V.<br />
             [Vereinsadresse]<br />
-            E-Mail: [Kontakt-E-Mail]
+            E-Mail: <RevealEmail />
           </Typography>
         </section>
 

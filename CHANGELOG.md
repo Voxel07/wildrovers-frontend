@@ -7,8 +7,10 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [0.4.5] 19.12.2026
 
-Needs the matching backend (see its CHANGELOG): `POST /forum/order/items`, `DELETE /forum/order/item`,
-item links and `allowMemberItems`.
+Needs the matching backend 0.4.4 (see its CHANGELOG): `POST /forum/order/items`,
+`DELETE /forum/order/item`, item links and `allowMemberItems`, `PUT /forum/order/ordered` with item
+`orderedOn` and `trackingLink`, `q` on `GET /user/page`, and `joinedOn`, `ribbon` and `ribbonColor` on
+the user.
 
 ### Added
 - Collective orders: "Mehrere Größen" creates one item per size (presets S–XL, XS–XXL, 36–46) with
@@ -17,6 +19,16 @@ item links and `allowMemberItems`.
   open ("Artikel hinzufügen"); members can remove items they added until someone else orders them.
 - Collective orders: sizes of one product are grouped under a header with price and link, shown
   as a compact table on wider screens.
+- Collective orders: the organizer marks items as ordered ("Als bestellt markieren" in "Zu bestellen",
+  one item or several at once) with the order date and an optional tracking link. Everyone sees
+  "Bestellt am …" with a "Sendung verfolgen" link at the item; members can no longer change their
+  quantity for ordered items.
+- Benutzerverwaltung: search by user name or name; it searches all users, not only the current page.
+- Profil: everyone sets the banner of their team card ("Banner auf der Team-Seite"): up to 15
+  characters of text and a color from 8 presets or a custom one, with a live preview. The Team page
+  shows it with readable text on light and dark colors; admins without a banner keep "Admin".
+- Profil: everyone can set "Mitglied seit" (empty keeps the registration date). The Team page counts
+  the time in the team from it.
 
 ### Fixed
 - Benutzerverwaltung on phones: one card per user with labelled controls instead of an 800 px table.
@@ -24,10 +36,17 @@ item links and `allowMemberItems`.
   screen and the order card uses less padding.
 - Editing a collective order that the organizer closes by hand now keeps "Manuell durch den Organisator" selected
   instead of switching to a fixed date.
+- Profil, Aktivitäten: each year of "Besuchte Events" is one line ("2026 · 3 Events") instead of
+  breaking "3 Events" in the narrow card; the dialog of a year lists only that year's events (no
+  chips to switch years).
+- Team: the time in the team counts calendar months; 30-day months showed long memberships up to
+  two months too long. "Mitglied seit" on the profile shows the date without the time.
 
 ### Changed
 - Docker build stage on Bun 1.5.0 (was 1.4.5).
-
+- Benutzerverwaltung: Aktiv, Gesperrt, Beitrag bezahlt and Kategorie & Thema are set in a status dialog
+  opened from one button per user. The table fits from 1200 px without scrolling sideways (icon
+  buttons for Speichern/Löschen below 1400 px); narrower screens get one card per user.
 
 ## [0.4.4] 16.12.2026
 

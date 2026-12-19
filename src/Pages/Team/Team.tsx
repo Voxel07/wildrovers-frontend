@@ -3,6 +3,8 @@ import api, { apiUrl } from '../../helper/api';
 import useAuth from '../../context/useAuth';
 import Tilt from 'react-parallax-tilt';
 import type { User } from '../../types';
+import { toDate } from '../../helper/dateFormat';
+import TeamRibbon from '../../components/User/TeamRibbon';
 
 // Material UI
 import {
@@ -71,12 +73,15 @@ export default function Team() {
     return age + ' Jahre alt';
   };
 
-  const getDuration = (regDate: number | null | undefined) => {
-    if (!regDate) return '';
-    const diffTime = Math.abs(Date.now() - new Date(regDate).getTime());
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    if (diffDays < 30) return 'Neu im Team';
-    const diffMonths = Math.floor(diffDays / 30);
+  /** Since the join date the member set (yyyy-MM-dd), else since the registration (epoch ms). */
+  const getDuration = (since: string | number | null | undefined) => {
+    const start = toDate(since);
+    if (!start) return '';
+    // Whole calendar months, so long memberships do not drift (30-day months lose ~5 days a year).
+    const now = new Date();
+    const diffMonths = Math.max(0, (now.getFullYear() - start.getFullYear()) * 12 + now.getMonth() - start.getMonth()
+      - (now.getDate() < start.getDate() ? 1 : 0));
+    if (diffMonths < 1) return 'Neu im Team';
     if (diffMonths < 12) return `${diffMonths} Monate im Team`;
     const diffYears = Math.floor(diffMonths / 12);
     const remainingMonths = diffMonths % 12;
@@ -178,37 +183,9 @@ export default function Team() {
                             />
                           )}
 
-                          {/* Ribbon */}
+                          {/* Banner: the member's own text and color; admins without one show "Admin" */}
                           {(member.ribbon || member.role === 'Admin') && (
-                            <Box sx={{
-                              position: 'absolute',
-                              top: 15,
-                              right: -8,
-                              backgroundColor: 'secondary.main',
-                              color: 'text.primary',
-                              fontWeight: 'bold',
-                              fontSize: '0.8rem',
-                              py: 0.5,
-                              px: 2,
-                              boxShadow: 2,
-                              zIndex: 10,
-                              borderTopLeftRadius: 4,
-                              borderBottomLeftRadius: 4,
-                              '&::before': {
-                                content: '""',
-                                position: 'absolute',
-                                top: '100%',
-                                right: 0,
-                                width: 0,
-                                height: 0,
-                                borderTop: '8px solid',
-                                borderTopColor: 'secondary.dark',
-                                borderRight: '8px solid transparent',
-                                filter: 'brightness(0.7)'
-                              }
-                            }}>
-                              {member.ribbon || (member.role === 'Admin' ? 'Admin' : '')}
-                            </Box>
+                            <TeamRibbon text={member.ribbon || 'Admin'} color={member.ribbon ? member.ribbonColor : null} />
                           )}
 
                           {/* Birthday balloon indicator */}
@@ -265,7 +242,7 @@ export default function Team() {
 
                             <Box sx={{ mt: 'auto', pt: 2, borderTop: '1px solid rgba(255, 255, 255, 0.08)', display: 'flex', flexDirection: 'column', gap: 1 }}>
                               <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 'medium' }}>
-                                {getDuration(member.regDate)}
+                                {getDuration(member.joinedOn || member.regDate)}
                               </Typography>
                             </Box>
 

@@ -39,7 +39,10 @@ export interface User {
   /** yyyy-MM-dd */
   birthday?: string | null;
   visitedOps?: number | null;
+  /** Banner on the team card, set by the user (plain text, at most 15 characters). */
   ribbon?: string | null;
+  /** Banner color as #rrggbb; null for the default color. */
+  ribbonColor?: string | null;
   yearlyFeePaid?: boolean;
   yearlyFees?: Array<{ id?: number; feeYear: number }>;
   hasPaidCurrentYear?: boolean;
@@ -47,6 +50,8 @@ export interface User {
   feeDueCurrentYear?: boolean | null;
   /** yyyy-MM-dd: when the account became Mitglied; the fee is first due the year after. */
   memberSince?: string | null;
+  /** yyyy-MM-dd: the day the user joined the team, set on the profile; null shows the registration date. */
+  joinedOn?: string | null;
   paidYears?: number[];
   pendingEmail?: string | null;
   canCreateCategory?: boolean;
@@ -243,6 +248,10 @@ export interface OrderItem {
   /** Member who added the item to the open order; null for the organizer's items. */
   addedById?: number | null;
   addedByName?: string | null;
+  /** yyyy-MM-dd: day the organizer ordered it at the shop; missing or null while not ordered. */
+  orderedOn?: string | null;
+  /** Optional http(s) link to follow the shipment. */
+  trackingLink?: string | null;
   entries: OrderEntry[];
 }
 

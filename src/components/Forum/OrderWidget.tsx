@@ -44,6 +44,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import PlaylistAddIcon from '@mui/icons-material/PlaylistAdd';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
+import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 
@@ -53,6 +54,7 @@ import { AlertsContext } from '../utils/AlertsManager';
 import ConfirmDialog from '../utils/ConfirmDialog';
 import OrderItemsEditor from './OrderItemsEditor';
 import OrderAddItemsDialog from './OrderAddItemsDialog';
+import OrderOrderedDialog, { type OrderedChange } from './OrderOrderedDialog';
 import { safePollLink } from '../../helper/pollForm';
 import {
   formatCents, formatPrice, groupOrderItems, type ItemGroup, MAX_ORDER_ITEMS, MAX_ORDER_QUANTITY, memberSummaries, orderFromServer, orderTotals,
@@ -91,7 +93,8 @@ interface OrderWidgetProps {
 /**
  * A collective order in a forum post: members put themselves down for items with a quantity;
  * "Zu bestellen" sums up what to order, "Zahlungen" shows who owes what. The organizer edits the
- * order, closes it, enters orders for others and marks payments.
+ * order, closes it, enters orders for others, marks payments and marks items as ordered at the
+ * shop (with the day and an optional tracking link).
  */
 export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetProps) {
   const { auth } = useAuth();
@@ -105,6 +108,8 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
   const [editForm, setEditForm] = useState(() => orderFromServer(order));
   const [forOtherOpen, setForOtherOpen] = useState(false);
   const [addItemsOpen, setAddItemsOpen] = useState(false);
+  /** Items ticked in the "Als bestellt markieren" dialog; null while it is closed. */
+  const [orderedDialogIds, setOrderedDialogIds] = useState<number[] | null>(null);
   const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'));
 
   const members = useMemo(() => memberSummaries(order), [order]);
@@ -143,6 +148,10 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
   const removeItem = (item: OrderItem) =>
     run(() => api.delete<CollectiveOrder>('/forum/order/item', { params: { order: order.id, item: item.id } }),
       `„${item.name}“ entfernt`);
+
+  const setOrdered = (change: OrderedChange) =>
+    run(() => api.put<CollectiveOrder>('/forum/order/ordered', change, { params: { order: order.id } }),
+      change.ordered ? 'Als bestellt markiert' : 'Markierung entfernt');
 
   const setPaid = (userId: number, paid: boolean) =>
     run(() => api.put<CollectiveOrder>('/forum/order/paid', { userId, paid }, { params: { order: order.id } }));
@@ -191,13 +200,16 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
     const mine = item.entries.find((e) => e.userId === auth.userId);
     const myQuantity = mine?.quantity ?? 0;
     const lockedByPayment = Boolean(mine?.paid) && !order.canManage;
-    const canChange = (order.canJoin || order.canManage) && !lockedByPayment && !busy;
+    const lockedByOrder = Boolean(item.orderedOn) && !order.canManage;
+    const canChange = (order.canJoin || order.canManage) && !lockedByPayment && !lockedByOrder && !busy;
     // Members remove items they added while nobody else ordered them; the organizer uses "Bearbeiten".
-    const canRemove = !order.canManage && order.canJoin && item.addedById === auth.userId
+    const canRemove = !order.canManage && order.canJoin && item.addedById === auth.userId && !item.orderedOn
       && item.entries.every((e) => e.userId === auth.userId) && order.items.length > 1;
-    const lockHint = lockedByPayment
-      ? 'Schon bezahlt – für Änderungen wende dich an den Organisator'
-      : !order.canJoin && !order.canManage ? 'Die Sammelbestellung ist geschlossen' : '';
+    const lockHint = lockedByOrder
+      ? 'Schon bestellt – für Änderungen wende dich an den Organisator'
+      : lockedByPayment
+        ? 'Schon bezahlt – für Änderungen wende dich an den Organisator'
+        : !order.canJoin && !order.canManage ? 'Die Sammelbestellung ist geschlossen' : '';
     return { myQuantity, canChange, canRemove, lockHint };
   };
 
@@ -280,6 +292,26 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
     </Link>
   );
 
+  /** "Bestellt am 01.12.2026" and the tracking link; the organizer clicks it to change the mark. */
+  const renderOrdered = (item: Pick<OrderItem, 'id' | 'name' | 'orderedOn' | 'trackingLink'>, itemIds = [item.id]) => {
+    if (!item.orderedOn) return null;
+    const tracking = safePollLink(item.trackingLink ?? null);
+    return (
+      <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, verticalAlign: 'middle' }}>
+        <Chip
+          size="small"
+          color="info"
+          variant="outlined"
+          icon={<LocalShippingIcon />}
+          label={`Bestellt am ${isoDay(item.orderedOn)}`}
+          onClick={order.canManage && !busy ? () => setOrderedDialogIds(itemIds) : undefined}
+          sx={{ height: 22, '& .MuiChip-label': { px: 0.75 } }}
+        />
+        {tracking && renderLink(tracking, `Sendung von ${item.name} verfolgen`, 'Sendung verfolgen')}
+      </Box>
+    );
+  };
+
   /** An item without size variants: name, price and who ordered it. */
   const renderItem = (item: OrderItem) => {
     const { myQuantity } = itemState(item);
@@ -297,6 +329,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
               {item.quantity > 0 ? `${item.quantity}× bestellt` : 'Noch nicht bestellt'}
               {item.addedByName ? ` · von ${item.addedByName}` : ''}
             </Typography>
+            {item.orderedOn && <Box sx={{ mt: 0.5 }}>{renderOrdered(item)}</Box>}
           </Box>
           {renderStepper(item)}
         </Stack>
@@ -321,6 +354,9 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
       return itemLink && itemLink !== groupLink ? itemLink : null;
     };
     const priceText = (item: OrderItem) => (item.price != null ? formatPrice(item.price) : '–');
+    // One mark for all sizes when they were ordered together; otherwise each size shows its own.
+    const sameOrdered = new Set(items.map((item) => `${item.orderedOn ?? ''}|${item.trackingLink ?? ''}`)).size === 1;
+    const ownOrdered = (item: OrderItem) => (sameOrdered ? null : renderOrdered(item));
     return (
       <Box key={`group-${items[0].id}`} sx={{ py: 1.5 }}>
         <Stack direction="row" sx={{ alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.25 }}>
@@ -332,6 +368,9 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
           {items.length} Größen · {pieces > 0 ? `${pieces}× bestellt` : 'noch nicht bestellt'}
           {addedBy.size === 1 && items[0].addedByName ? ` · von ${items[0].addedByName}` : ''}
         </Typography>
+        {sameOrdered && items[0].orderedOn && (
+          <Box sx={{ mb: 0.5 }}>{renderOrdered({ ...items[0], name: group.name }, items.map((item) => item.id))}</Box>
+        )}
         {isPhone ? (
           <Stack divider={<Divider flexItem sx={{ borderStyle: 'dashed' }} />}>
             {group.items.map(({ item, variant }) => {
@@ -349,6 +388,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
                         {item.quantity > 0 ? ` · ${item.quantity}×` : ''}
                       </Box>
                       {link && <> {renderLink(link, `${item.name} im Shop öffnen`)}</>}
+                      {item.orderedOn && !sameOrdered && <> {ownOrdered(item)}</>}
                     </Typography>
                     {renderStepper(item)}
                   </Stack>
@@ -381,6 +421,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
                     <TableCell sx={{ fontWeight: 'bold', color: myQuantity > 0 ? 'primary.main' : 'text.primary', whiteSpace: 'nowrap' }}>
                       {variant}
                       {link && <> {renderLink(link, `${item.name} im Shop öffnen`)}</>}
+                      {item.orderedOn && !sameOrdered && <Box sx={{ mt: 0.25 }}>{ownOrdered(item)}</Box>}
                     </TableCell>
                     {!samePrice && <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{priceText(item)}</TableCell>}
                     <TableCell align="right" sx={{ color: item.quantity > 0 ? 'text.primary' : 'text.secondary' }}>
@@ -401,6 +442,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
   // ── Tab "Zu bestellen": what to order ──
 
   const ordered = order.items.filter((item) => item.quantity > 0);
+  const notYetOrdered = ordered.filter((item) => !item.orderedOn);
   const renderShoppingList = () => (
     ordered.length === 0 ? (
       <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>Noch hat niemand etwas bestellt.</Typography>
@@ -425,7 +467,27 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
             <TableBody>
               {ordered.map((item) => (
                 <TableRow key={item.id}>
-                  <TableCell sx={{ overflowWrap: 'break-word', wordBreak: 'break-word', hyphens: 'auto' }} lang="de">{item.name}</TableCell>
+                  <TableCell sx={{ overflowWrap: 'break-word', wordBreak: 'break-word', hyphens: 'auto' }} lang="de">
+                    <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
+                      <Box sx={{ minWidth: 0, flex: 1 }}>
+                        {item.name}
+                        {item.orderedOn && <Box sx={{ mt: 0.25 }}>{renderOrdered(item)}</Box>}
+                      </Box>
+                      {order.canManage && !item.orderedOn && (
+                        <Tooltip title="Als bestellt markieren">
+                          <IconButton
+                            size="small"
+                            aria-label={`${item.name} als bestellt markieren`}
+                            disabled={busy}
+                            onClick={() => setOrderedDialogIds([item.id])}
+                            sx={{ color: 'text.disabled', '&:hover': { color: 'info.main' } }}
+                          >
+                            <LocalShippingIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                    </Stack>
+                  </TableCell>
                   <TableCell align="right" sx={{ fontWeight: 'bold' }}>{item.quantity}</TableCell>
                   {hasPrices && <TableCell align="right">{item.price != null ? formatPrice(item.price) : '–'}</TableCell>}
                   {hasPrices && (
@@ -446,8 +508,21 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
           <Typography variant="caption" color="text.secondary">
             {members.length} {members.length === 1 ? 'Person' : 'Personen'}
             {totals.missingPrices ? ' · Artikel ohne Preis sind nicht in der Summe' : ''}
+            {ordered.length > 0 ? ` · ${ordered.length - notYetOrdered.length} von ${ordered.length} Artikeln bestellt` : ''}
           </Typography>
-          <Button size="small" startIcon={<ContentCopyIcon />} onClick={handleCopyList}>Liste kopieren</Button>
+          <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+            {order.canManage && (
+              <Button
+                size="small"
+                startIcon={<LocalShippingIcon />}
+                disabled={busy}
+                onClick={() => setOrderedDialogIds((notYetOrdered.length > 0 ? notYetOrdered : ordered).map((item) => item.id))}
+              >
+                {notYetOrdered.length > 0 ? 'Als bestellt markieren' : 'Bestellstatus ändern'}
+              </Button>
+            )}
+            <Button size="small" startIcon={<ContentCopyIcon />} onClick={handleCopyList}>Liste kopieren</Button>
+          </Stack>
         </Stack>
       </>
     )
@@ -661,6 +736,21 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
           onSave={async (items) => {
             const saved = await addItems(items);
             if (saved) setAddItemsOpen(false);
+            return saved;
+          }}
+        />
+      )}
+
+      {orderedDialogIds && (
+        <OrderOrderedDialog
+          order={order}
+          initialItemIds={orderedDialogIds}
+          busy={busy}
+          onCancel={() => setOrderedDialogIds(null)}
+          onInvalid={(message) => alerts.current?.showAlert('warning', message)}
+          onSave={async (change) => {
+            const saved = await setOrdered(change);
+            if (saved) setOrderedDialogIds(null);
             return saved;
           }}
         />
