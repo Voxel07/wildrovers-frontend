@@ -109,6 +109,7 @@ function App() {
 
                 <Route element={<RequireAuth allowedRoles={AUTHENTICATED_ROLES} />}>
                   <Route path="Profil" element={<Profile />} />
+                  <Route path="Forum/Topic/:id/neu" element={<TextEditor />} />
                   <Route path="Forum/Texteditor" element={<TextEditor />} />
                 </Route>
 

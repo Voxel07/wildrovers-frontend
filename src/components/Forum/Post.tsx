@@ -13,6 +13,8 @@ import Dialog from '@mui/material/Dialog';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import { useTheme } from '@mui/material/styles';
 import DialogActions from '@mui/material/DialogActions';
 import TextField from '@mui/material/TextField';
 import VisibilityIcon from '@mui/icons-material/Visibility';
@@ -40,12 +42,15 @@ import Divider from '@mui/material/Divider';
 import ForumQuill from './LazyForumQuill';
 import ForumContent from './ForumContent';
 import VoteButtons from './VoteButtons';
+import ConfirmDialog from '../utils/ConfirmDialog';
+import { isEmptyHtml } from '../../helper/forumQuote';
 
 // Eigene
-import { convertTimestamp, isModerator } from '../../helper/converter';
+import { canManage, convertTimestamp, isModerator } from '../../helper/converter';
 import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../utils/AlertsManager';
 import type { ForumPost, ForumTopic } from '../../types';
+import { touchTarget } from './touchTarget';
 
 interface PostProps {
     post?: ForumPost | null;
@@ -57,13 +62,15 @@ interface PostProps {
     onMoved?: (topicId: number) => void;
     onAddPoll?: () => void;
     onAddOrder?: () => void;
-    pollsVisible?: boolean;
-    onTogglePolls?: () => void;
+    /** Whether polls and collective orders are shown below the post. */
+    extrasVisible?: boolean;
+    onToggleExtras?: () => void;
 }
 
-export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAddPoll, onAddOrder, pollsVisible, onTogglePolls }: PostProps) {
+export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAddPoll, onAddOrder, extrasVisible, onToggleExtras }: PostProps) {
     const { auth } = useAuth();
     const alertsManagerRef = use(AlertsContext);
+    const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'));
 
     const [isEditing, setIsEditing] = useState(false);
     const [editTitle, setEditTitle] = useState(post?.title ?? '');
@@ -81,8 +88,8 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
     if (!post) return null;
 
     const { id, creator, creationDate, creatorPhotoUrl } = post;
-    const isCreatorOrAdmin = Boolean(auth.user) && (auth.user === creator || isModerator(auth.roles));
-    const canModerate = Boolean(auth.user) && isModerator(auth.roles);
+    const isCreatorOrAdmin = canManage(auth, post.creatorId);
+    const canModerate = auth.userId != null && isModerator(auth.roles);
     const avatarUrl = apiUrl(creatorPhotoUrl);
 
     const showError = (err: unknown) => {
@@ -134,7 +141,7 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
             alertsManagerRef.current?.showAlert('warning', 'Bitte gib einen Titel ein');
             return;
         }
-        if (!editContent || editContent.trim() === '' || editContent === '<p><br></p>') {
+        if (isEmptyHtml(editContent)) {
             alertsManagerRef.current?.showAlert('warning', 'Bitte gib einen Inhalt ein');
             return;
         }
@@ -192,9 +199,14 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
                                 <Typography variant="subtitle2" sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}>
                                     von {creator}
                                 </Typography>
-                                <Typography variant="caption" color="text.secondary">
+                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                                     erstellt am {convertTimestamp(creationDate)}
                                 </Typography>
+                                {post.editDate && (
+                                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                                        bearbeitet am {convertTimestamp(post.editDate)}
+                                    </Typography>
+                                )}
                             </Box>
                             {post.pinned && (
                                 <Tooltip title="Angepinnt: steht im Thema ganz oben">
@@ -214,12 +226,12 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
                                 {isEditing ? (
                                     <>
                                         <Tooltip title="Speichern">
-                                            <IconButton size="small" color="primary" onClick={handleSaveEdit}>
+                                            <IconButton size="small" sx={touchTarget} color="primary" onClick={handleSaveEdit}>
                                                 <SaveIcon fontSize="small" />
                                             </IconButton>
                                         </Tooltip>
                                         <Tooltip title="Abbrechen">
-                                            <IconButton size="small" color="error" onClick={() => { setIsEditing(false); setEditContent(post.content); setEditTitle(post.title); }}>
+                                            <IconButton size="small" sx={touchTarget} color="error" onClick={() => { setIsEditing(false); setEditContent(post.content); setEditTitle(post.title); }}>
                                                 <CancelIcon fontSize="small" />
                                             </IconButton>
                                         </Tooltip>
@@ -227,18 +239,23 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
                                 ) : (
                                     <>
                                         <Tooltip title="Beitrag bearbeiten">
-                                            <IconButton size="small" color="primary" onClick={() => setIsEditing(true)}>
+                                            <IconButton size="small" sx={touchTarget} color="primary" aria-label="Beitrag bearbeiten" onClick={() => {
+                                                // Starts from the current text, also after a background reload.
+                                                setEditTitle(post.title);
+                                                setEditContent(post.content);
+                                                setIsEditing(true);
+                                            }}>
                                                 <EditIcon fontSize="small" />
                                             </IconButton>
                                         </Tooltip>
                                         <Tooltip title="Beitrag löschen">
-                                            <IconButton size="small" color="error" onClick={() => setDeleteDialogOpen(true)}>
+                                            <IconButton size="small" sx={touchTarget} color="error" aria-label="Beitrag löschen" onClick={() => setDeleteDialogOpen(true)}>
                                                 <DeleteForeverIcon fontSize="small" />
                                             </IconButton>
                                         </Tooltip>
                                         {canModerate && (
                                             <Tooltip title="Moderation">
-                                                <IconButton size="small" aria-label="Moderation" disabled={moderating}
+                                                <IconButton size="small" sx={touchTarget} aria-label="Moderation" disabled={moderating}
                                                     onClick={(e) => setModMenuAnchor(e.currentTarget)}>
                                                     <MoreVertIcon fontSize="small" />
                                                 </IconButton>
@@ -267,29 +284,27 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
                                 helperText={`${editTitle.length}/50`}
                                 sx={{ mb: 2 }}
                             />
-                            <style>{`.post-edit-quill .ql-container.ql-snow, .post-edit-quill .ql-toolbar.ql-snow { border-color: rgba(255,255,255,0.12) !important; }`}</style>
-                            <Box className="post-edit-quill">
-                                <ForumQuill
-                                    value={editContent}
-                                    onChange={setEditContent}
-                                    style={{ height: 300, marginBottom: 50 }}
-                                />
-                            </Box>
+                            <ForumQuill
+                                value={editContent}
+                                onChange={setEditContent}
+                                autoGrow
+                                minHeight={isPhone ? 200 : 300}
+                            />
                         </Box>
                     ) : (
-                        <Box className="post-body-content" sx={{ mt: 1 }}>
-                            <style>{`.post-body-content .ql-container.ql-snow { border: none !important; } .post-body-content .ql-editor { padding: 0; }`}</style>
+                        <Box sx={{ mt: 1 }}>
                             <ForumContent html={post.content} />
                         </Box>
                     )}
                 </Grid>
-                <Divider sx={{ mt: 1 }} />                {/* Like / Dislike bar + Poll button */}
+                <Divider sx={{ mt: 1 }} />
+                {/* Like / Dislike bar + Poll button */}
                 <Grid size={{ xs: 12 }}>
                     <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 1 }}>
-                        <VoteButtons target="post" id={id} likes={post.likes} dislikes={post.dislikes} />
+                        <VoteButtons target="post" id={id} likes={post.likes} dislikes={post.dislikes} myVote={post.myVote ?? null} />
 
                         <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: 1, ml: 'auto' }}>
-                            {onQuote && auth.user && (
+                            {onQuote && (
                                 <Button size="small" startIcon={<FormatQuoteIcon />} onClick={onQuote}>
                                     Zitieren
                                 </Button>
@@ -320,10 +335,11 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
                                     </Button>
                                 </Tooltip>
                             )}
-                            {onTogglePolls && (
-                                <Tooltip title={pollsVisible ? 'Umfragen und Bestellungen ausblenden' : 'Umfragen und Bestellungen einblenden'}>
-                                    <IconButton size="small" onClick={onTogglePolls} color={pollsVisible ? 'primary' : 'default'}>
-                                        {pollsVisible ? <VisibilityIcon fontSize="small" /> : <VisibilityOffIcon fontSize="small" />}
+                            {onToggleExtras && (
+                                <Tooltip title={extrasVisible ? 'Umfragen und Bestellungen ausblenden' : 'Umfragen und Bestellungen einblenden'}>
+                                    <IconButton size="small" sx={touchTarget} onClick={onToggleExtras} color={extrasVisible ? 'primary' : 'default'}
+                                        aria-label={extrasVisible ? 'Umfragen und Bestellungen ausblenden' : 'Umfragen und Bestellungen einblenden'}>
+                                        {extrasVisible ? <VisibilityIcon fontSize="small" /> : <VisibilityOffIcon fontSize="small" />}
                                     </IconButton>
                                 </Tooltip>
                             )}
@@ -353,7 +369,7 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
                 </MenuItem>
             </Menu>
 
-            <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} fullWidth maxWidth="sm">
+            <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} fullWidth maxWidth="sm" fullScreen={isPhone}>
                 <DialogTitle sx={{ fontWeight: 'bold' }}>Beitrag verschieben</DialogTitle>
                 <DialogContent>
                     <DialogContentText sx={{ mb: 2 }}>
@@ -375,45 +391,17 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
                 </DialogActions>
             </Dialog>
 
-            {/* Custom Delete Confirmation Dialog */}
-            <Dialog
+            <ConfirmDialog
                 open={deleteDialogOpen}
-                onClose={() => setDeleteDialogOpen(false)}
-                slotProps={{ paper: {
-                    sx: {
-                        bgcolor: 'background.paper',
-                        backgroundImage: 'none',
-                        border: '1px solid rgba(255,255,255,0.08)',
-                        borderRadius: 2,
-                        minWidth: 320
-                    }
-                } }}
-            >
-                <DialogTitle sx={{ fontWeight: 'bold', color: 'error.main' }}>
-                    Beitrag löschen
-                </DialogTitle>
-                <DialogContent>
-                    <DialogContentText>
-                        Möchtest du diesen Beitrag wirklich unwiderruflich löschen? Alle Antworten, Bilder und zugehörigen Umfragen gehen dabei verloren.
-                    </DialogContentText>
-                </DialogContent>
-                <DialogActions sx={{ p: 2 }}>
-                    <Button onClick={() => setDeleteDialogOpen(false)} color="inherit">
-                        Abbrechen
-                    </Button>
-                    <Button
-                        onClick={() => {
-                            setDeleteDialogOpen(false);
-                            handleDeletePostActual();
-                        }}
-                        variant="contained"
-                        color="error"
-                        disabled={saving}
-                    >
-                        Löschen
-                    </Button>
-                </DialogActions>
-            </Dialog>
+                title="Beitrag löschen?"
+                message="Möchtest du diesen Beitrag wirklich unwiderruflich löschen? Alle Antworten, Bilder, Umfragen und Bestellungen gehen dabei verloren."
+                confirmLabel="Beitrag löschen"
+                onConfirm={() => {
+                    setDeleteDialogOpen(false);
+                    handleDeletePostActual();
+                }}
+                onCancel={() => setDeleteDialogOpen(false)}
+            />
         </Box>
     );
 }

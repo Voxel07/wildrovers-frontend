@@ -28,6 +28,9 @@ interface MentionSuggestionsProps {
   editorKey: unknown;
 }
 
+/** Widest the suggestion list gets (px). */
+const POPUP_MAX_WIDTH = 280;
+
 /** "@" directly after a space, bracket or line start, followed by up to 40 name characters. */
 const MENTION_BEFORE_CURSOR = /(?:^|[\s(])@([\p{L}\p{N}_.-]{0,40})$/u;
 
@@ -82,7 +85,8 @@ export default function MentionSuggestions({ quillRef, editorKey }: MentionSugge
         start: selection.index - match[1].length - 1,
         query: match[1],
         top: rect.top + (bounds?.bottom ?? 0) + 4,
-        left: rect.left + (bounds?.left ?? 0),
+        // Kept inside the screen: near the right edge of a phone the list would be cut off.
+        left: Math.max(8, Math.min(rect.left + (bounds?.left ?? 0), window.innerWidth - POPUP_MAX_WIDTH - 8)),
       });
     };
 
@@ -137,7 +141,7 @@ export default function MentionSuggestions({ quillRef, editorKey }: MentionSugge
   return (
     <Paper
       elevation={8}
-      sx={{ position: 'fixed', top: mention.top, left: mention.left, zIndex: 1500, minWidth: 180, maxWidth: 280 }}
+      sx={{ position: 'fixed', top: mention.top, left: mention.left, zIndex: 1500, minWidth: 180, maxWidth: POPUP_MAX_WIDTH }}
     >
       <Typography variant="caption" color="text.secondary" sx={{ px: 2, pt: 1, display: 'block' }}>
         Mitglied erwähnen

@@ -4,6 +4,7 @@ import { Box } from '@mui/material';
 // Content styles only (lists, alignment, sizes, indents); no Quill JavaScript is loaded.
 import 'react-quill-new/dist/quill.core.css';
 import ImageLightbox from './ImageLightbox';
+import { breakableSpaces } from '../../helper/forumHtml';
 
 // Links in posts open in a new tab without giving the target page access to this one.
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -19,15 +20,6 @@ const PURIFY_OPTIONS = {
 
 /** Full-size variant of an uploaded forum image (signed URL or canonical path). */
 const FORUM_FULL_IMAGE = /\/forum\/img\/[^/]+\/full\//;
-
-/**
- * Quill 2 writes every space as &nbsp; (getSemanticHTML), so stored text could never wrap and a
- * long paragraph widened the page on phones. A run of n no-break spaces becomes one normal
- * space followed by n-1 no-break spaces: words wrap again, deliberate double spaces stay.
- */
-function breakableSpaces(html: string): string {
-  return html.replace(/(?:&nbsp;|\u00a0)+/g, run => ' ' + '&nbsp;'.repeat(run.split(/&nbsp;|\u00a0/).length - 2));
-}
 
 /** The image a click is meant for: the image itself, or a link that only wraps an image. */
 function clickedImage(target: EventTarget | null, root: Element): HTMLImageElement | null {
@@ -65,8 +57,10 @@ export default function ForumContent({ html, className }: { html?: string | null
       className={['quill-viewer', className].filter(Boolean).join(' ')}
       onClick={handleClick}
       sx={{
+        // Shown content sits flush with the surrounding card: no editor frame or padding.
+        '& .ql-container.ql-snow': { border: 'none' },
         // Long words and links break instead of widening the page.
-        '& .ql-editor': { overflowWrap: 'anywhere' },
+        '& .ql-editor': { overflowWrap: 'anywhere', padding: 0 },
         '& .ql-editor img': { cursor: 'zoom-in' },
         // Quill's stylesheet loads only with the editor; quotes must look like quotes without it.
         '& .ql-editor blockquote': {
@@ -78,7 +72,7 @@ export default function ForumContent({ html, className }: { html?: string | null
       }}
     >
       <div className="ql-container ql-snow">
-        {/* eslint-disable-next-line react/no-danger -- sanitised above with DOMPurify */}
+        {/* Sanitised above with DOMPurify. */}
         <div className="ql-editor" dangerouslySetInnerHTML={{ __html: clean }} />
       </div>
       <ImageLightbox src={lightbox?.src ?? null} alt={lightbox?.alt} onClose={() => setLightbox(null)} />

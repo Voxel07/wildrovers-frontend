@@ -5,7 +5,30 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
-Needs the backend with `directPayment` on treasury bookings (after 0.4.4, see its CHANGELOG).
+## [0.4.6] 21.12.2026
+
+Needs the backend with `directPayment` on treasury bookings (after 0.4.4, see its CHANGELOG), and
+for the forum the backend with `creatorId` and `myVote` on posts (same release).
+
+### Changed
+- Forum: deleting a category or topic asks first and says what will be lost.
+- Forum on phones: the new-post editor grows with its text (the bottom was hidden behind the
+  wrapped toolbar), post lists use the full width for titles, topic rows show post count and last
+  activity, icon buttons are 44 px, and the forms and poll dialogs open full screen.
+- Forum: categories, topics and posts are real links (new tab, long press, keyboard); RSVP answers
+  are buttons that say which one is yours. Pagination and other MUI texts are German.
+- New posts are written at `/Forum/Topic/:id/neu` (works in a new tab or after login) and open the
+  new post after saving. The forum home lists categories in their set order (no sort header).
+- The post page loads its event separately: a failing event, poll, order or fee list shows a short
+  notice instead of hiding the whole post; a loading error offers "Erneut versuchen".
+- Unit tests (`bun test ./tests`) run in the Docker build.
+
+### Fixed
+- The category page's "Edit" button did nothing and "Delete" left the deleted category on screen.
+- The category form's "Reihenfolge" sent a category id as the position; it now offers places
+  ("2. vor „Touren“", "ans Ende"). The name label no longer covers the name when editing.
+- Editors accept no reply that is only empty lines.
+
 
 ### Added
 - Teamkasse: a spending can go "Direkt an Händler" instead of to a person, e.g. the shop where an

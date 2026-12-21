@@ -19,7 +19,6 @@ import TextField from '@mui/material/TextField';
 import Button from '@mui/material/Button';
 import { Container, Typography, Box } from '@mui/material';
 import Autocomplete from '@mui/material/Autocomplete';
-import { red } from '@mui/material/colors';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import type { ForumCategory } from '../../types';
 
@@ -33,7 +32,7 @@ interface AddCategoryProps {
     /** Category to edit; without it a new category is created. */
     categoryToEdit?: ForumCategory | null;
     /** Existing categories, offered as positions. */
-    aviableCategories?: ForumCategory[];
+    availableCategories?: ForumCategory[];
     /** Closes the dialog. */
     callback: () => void;
     /** Called after the category was saved. */
@@ -44,33 +43,33 @@ interface CategoryFormValues {
     Name: string;
 }
 
+/** Content padding; the surrounding Dialog (see ForumFormDialog) provides size and scrolling. */
 const style = {
-    position: 'absolute',
-    top: '10%',
-    left: '50%',
-    transform: 'translate(-50%, 0)',
-    width: { xs: '90%', sm: 450, md: 500 },
-    maxWidth: '95%',
-    maxHeight: '85vh',
-    overflowY: 'auto',
-    bgcolor: 'background.paper',
-    border: '1px solid rgba(255, 255, 255, 0.1)',
-    borderRadius: 2,
-    boxShadow: 24,
     p: { xs: 2.5, sm: 4 },
-    boxSizing: 'border-box',
 };
 
 const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
     const [state, setState] = useState<{ resCode: number | null; resData: string | null }>({ resCode: null, resData: null });
     const alertsManagerRef = use(AlertsContext);
 
-    const [selectedValuePos, setSelectedValuePos] = useState<Choice | null>(() => {
-        if (props.categoryToEdit && props.categoryToEdit.position != null) {
-            return { label: String(props.categoryToEdit.position), id: props.categoryToEdit.position };
-        }
-        return null;
-    });
+    /**
+     * Places in the order: the backend moves the category to this zero-based index of the list
+     * without it. Each place is named by the category it goes before, so the choice is clear.
+     */
+    const positionChoices = useMemo<Choice[]>(() => {
+        const others = [...(props.availableCategories || [])]
+            .filter(c => c.id !== props.categoryToEdit?.id)
+            .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id);
+        return [
+            ...others.map((c, index) => ({ label: `${index + 1}. vor „${c.category}“`, id: index })),
+            { label: `${others.length + 1}. ans Ende`, id: others.length },
+        ];
+    }, [props.availableCategories, props.categoryToEdit]);
+
+    const choiceForPosition = (position: number | null | undefined) =>
+        position == null ? null : positionChoices.find(c => c.id === Math.min(position, positionChoices.length - 1)) ?? null;
+
+    const [selectedValuePos, setSelectedValuePos] = useState<Choice | null>(() => choiceForPosition(props.categoryToEdit?.position));
     
     const [selectedValueVis, setSelectedValueVis] = useState<Choice | null>(() => {
         const visibility = props.categoryToEdit?.visibility;
@@ -84,18 +83,11 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
     const [selectedPostRole, setSelectedPostRole] = useState<Choice | null>(() =>
         posibleRanks.find(r => r.label === props.categoryToEdit?.postRole) || null);
 
-    const possibleCategories = useMemo<Choice[]>(() => {
-        return (props.aviableCategories || []).map((element) => ({
-            label: element.category,
-            id: element.id,
-        }));
-    }, [props.aviableCategories]);
-
     const validationSchema = yup.object({
         Name: yup
             .string()
             .required("Du musst dem Ding schon einen Namen geben")
-            .min(4, "Name muss min. 3 Zeichen haben")
+            .min(3, "Name muss min. 3 Zeichen haben")
             .max(35, "Name darf max. 35 Zeichen haben"),
     });
 
@@ -112,11 +104,7 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
         reset({
             Name: props.categoryToEdit ? props.categoryToEdit.category : '',
         });
-        if (props.categoryToEdit && props.categoryToEdit.position != null) {
-            setSelectedValuePos({ label: String(props.categoryToEdit.position), id: props.categoryToEdit.position });
-        } else {
-            setSelectedValuePos(null);
-        }
+        setSelectedValuePos(choiceForPosition(props.categoryToEdit?.position));
         const visibility = props.categoryToEdit?.visibility;
         if (visibility) {
             setSelectedValueVis(posibleRanks.find(r => r.label === visibility) || null);
@@ -163,7 +151,7 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
 
             if (resCode === 401) {
                 resData = "Nicht angemeldet!";
-            } else if (resCode === 403 || resCode === 406) {
+            } else if (resCode === 403) {
                 resData = extractErrorMessage(error) || "Du bist für diese Aktion nicht berechtigt!";
             } else if (resCode === 429) {
                 resData = "Zu viele Anfragen — bitte warte einen Moment.";
@@ -185,7 +173,7 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
     return (
         <div ref={ref} tabIndex={-1}>
             <Container className="Form-Container" sx={style}>
-                <Typography sx={{ marginBottom: 5 }}>
+                <Typography variant="h6" component="h2" sx={{ mb: 3, fontWeight: 'bold' }}>
                     {props.categoryToEdit ? 'Kategorie editieren' : 'Neue Kategorie hinzufügen'}
                 </Typography>
                 <form onSubmit={handleFormSubmit(onSubmit)} className="Form">
@@ -194,27 +182,24 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
                         label="Name der Kategorie"
                         error={!!errors.Name}
                         helperText={errors.Name ? `${errors.Name.message} (${categoryName.length}/35)` : `${categoryName.length}/35`}
-                        slotProps={{ htmlInput: { maxLength: 35 } }}
+                        // reset() fills the name when editing; the label must move out of the way.
+                        slotProps={{ htmlInput: { maxLength: 35 }, inputLabel: { shrink: categoryName.length > 0 ? true : undefined } }}
                         {...register("Name")}
                         sx={{ mb: 3, width: '100%' }}
                     />
                     
-                    {possibleCategories.length ? (
+                    {positionChoices.length > 1 ? (
                         <Autocomplete
-                            options={possibleCategories}
+                            options={positionChoices}
                             getOptionLabel={(option) => (option ? option.label : "")}
-                            isOptionEqualToValue={(option, value) => option.label === value.label}
+                            isOptionEqualToValue={(option, value) => option.id === value.id}
                             onChange={(_event, newValue) => setSelectedValuePos(newValue)}
                             value={selectedValuePos || null}
                             renderInput={(params) => (
                                 <TextField
                                     {...params}
                                     name="Position"
-                                    sx={{
-                                        color: red,
-                                        marginTop: 3,
-                                        mb: 3
-                                    }}
+                                    sx={{ mb: 3 }}
                                     label="Reihenfolge"
                                     variant="outlined"
                                 />
@@ -232,11 +217,7 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
                             <TextField
                                 {...params}
                                 name="Visibility"
-                                sx={{
-                                    color: red,
-                                    marginTop: 3,
-                                    mb: 3
-                                }}
+                                sx={{ mb: 3 }}
                                 label="Sichtbarkeit"
                                 variant="outlined"
                             />

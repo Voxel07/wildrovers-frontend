@@ -92,6 +92,8 @@ export interface ForumCategory {
   postRole?: string | null;
   /** User name of the creator, "deleted" for removed accounts. */
   creator?: string;
+  /** Id of the creator (null for removed accounts); ownership is decided by id. */
+  creatorId?: number | null;
   [key: string]: unknown;
 }
 
@@ -117,6 +119,8 @@ export interface ForumTopic {
   views?: number;
   /** User name of the creator, "deleted" for removed accounts. */
   creator?: string;
+  /** Id of the creator (null for removed accounts); ownership is decided by id. */
+  creatorId?: number | null;
   categoryId?: number;
   categoryName?: string;
   latestPost?: LatestPost | null;
@@ -142,6 +146,8 @@ export interface ForumPost {
   answerCount?: number;
   /** User name of the creator, "deleted" for removed accounts. */
   creator?: string;
+  /** Id of the creator (null for removed accounts); ownership is decided by id. */
+  creatorId?: number | null;
   creatorPhotoUrl?: string | null;
   viewed?: boolean;
   topicId?: number;
@@ -155,6 +161,8 @@ export interface ForumPost {
   pinned?: boolean;
   /** Takes no new answers from members (set by Vorstand/Admin). */
   locked?: boolean;
+  /** The reader's own vote; set on the single-post request. */
+  myVote?: 'LIKE' | 'DISLIKE' | null;
   /** Post lists: author and time of the newest answer. */
   lastAnswerCreator?: string | null;
   lastAnswerAt?: number | null;
@@ -189,6 +197,8 @@ export interface ForumAnswer {
   dislikes?: number;
   /** User name of the creator, "deleted" for removed accounts. */
   creator?: string;
+  /** Id of the creator (null for removed accounts); ownership is decided by id. */
+  creatorId?: number | null;
   creatorPhotoUrl?: string | null;
   /** The reader's vote: "LIKE", "DISLIKE" or null. */
   myVote?: 'LIKE' | 'DISLIKE' | null;

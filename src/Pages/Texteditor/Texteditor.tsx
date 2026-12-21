@@ -1,11 +1,10 @@
-import { useState, useEffect, use } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useState, use } from 'react';
+import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 import useSessionDraft from '../../hooks/useSessionDraft';
 
 // Quill
 import ForumQuill from '../../components/Forum/LazyForumQuill';
-import ForumContent from '../../components/Forum/ForumContent';
 
 // MUI
 import {
@@ -22,7 +21,9 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
-  DialogActions
+  DialogActions,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import SendIcon from '@mui/icons-material/Send';
 import PollIcon from '@mui/icons-material/Poll';
@@ -31,40 +32,34 @@ import { AlertsContext } from '../../components/utils/AlertsManager';
 import BackButton from '../../components/Navigation/BackButton';
 import PollOptionsEditor from '../../components/Forum/PollOptionsEditor';
 import { createEmptyPoll, filledOptions, toPollPayload, validatePoll } from '../../helper/pollForm';
+import { isEmptyHtml } from '../../helper/forumQuote';
 
-interface TextEditorProps {
-  /** Shows `value` read-only instead of the editor. */
-  readonly?: boolean | 'true';
-  value?: string;
-}
+/** Longest post title (kept short so titles fit in lists and breadcrumbs). */
+const TITLE_MAX_LENGTH = 50;
 
-export default function TextEditor(props: TextEditorProps) {
+/**
+ * Writes a new post in a topic: /Forum/Topic/:id/neu. The old address /Forum/Texteditor still
+ * works when the topic comes along in the navigation state.
+ */
+export default function TextEditor() {
   const navigate = useNavigate();
   const location = useLocation();
+  const params = useParams();
   const alertsManagerRef = use(AlertsContext);
+  const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'));
 
-  const isReadOnly = props.readonly === true || props.readonly === 'true';
+  const topicId = params.id ?? (location.state as { topicId?: number | string } | null)?.topicId;
 
   // Drafts survive an expired session or a login redirect (per topic, this tab only).
-  const navState = location.state as { topicId?: number | string } | null;
-  const draftKey = !isReadOnly && navState?.topicId ? `draft:post:${navState.topicId}` : null;
+  const draftKey = topicId ? `draft:post:${topicId}` : null;
   const [title, setTitle, clearTitleDraft] = useSessionDraft(draftKey && `${draftKey}:title`, '');
-  const [content, setContent, clearContentDraft] = useSessionDraft(draftKey && `${draftKey}:content`, props.value || '');
+  const [content, setContent, clearContentDraft] = useSessionDraft(draftKey && `${draftKey}:content`, '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [hasPoll, setHasPoll] = useState(false);
   const [pollDialogOpen, setPollDialogOpen] = useState(false);
   const [pollForm, setPollForm] = useState(createEmptyPoll);
-
-  const topicId = navState?.topicId;
-
-  useEffect(() => {
-    const isReadOnly = props.readonly === true || props.readonly === 'true';
-    if (!topicId && !isReadOnly) {
-      alertsManagerRef.current?.showAlert('error', 'Fehler: Kein Thema-Kontext gefunden.');
-    }
-  }, [topicId, props.readonly, alertsManagerRef]);
 
   const handleSavePollConfig = () => {
     const validationError = validatePoll(pollForm);
@@ -87,12 +82,8 @@ export default function TextEditor(props: TextEditorProps) {
       alertsManagerRef.current?.showAlert('warning', 'Bitte gib einen Titel ein');
       return;
     }
-    if (!content.trim() || content === '<p><br></p>') {
+    if (isEmptyHtml(content)) {
       alertsManagerRef.current?.showAlert('warning', 'Bitte gib einen Inhalt ein');
-      return;
-    }
-    if (!topicId) {
-      alertsManagerRef.current?.showAlert('error', 'Fehler: Kein Thema-Kontext gefunden.');
       return;
     }
 
@@ -100,26 +91,26 @@ export default function TextEditor(props: TextEditorProps) {
     setError(null);
 
     // Answers with the id of the new post.
-    api.put<number>(`/forum/post?topic=${topicId}`, { title, content })
+    api.put<number>('/forum/post', { title, content }, { params: { topic: topicId } })
       .then(response => {
         const postId = response.data;
         clearTitleDraft();
         clearContentDraft();
         alertsManagerRef.current?.showAlert('success', 'Beitrag erfolgreich erstellt!');
+        // The new post opens, so the writer sees it as the others will.
+        const target = typeof postId === 'number' ? `/Forum/Post/${postId}` : `/Forum/Topic/${topicId}`;
 
-        if (hasPoll && !validatePoll(pollForm)) {
-          api.post(`/forum/poll/create?post=${postId}`, toPollPayload(pollForm))
-            .then(() => {
-              alertsManagerRef.current?.showAlert('success', 'Umfrage erfolgreich hinzugefügt!');
-              navigate(`/Forum/Topic/${topicId}`);
-            })
+        if (hasPoll && !validatePoll(pollForm) && typeof postId === 'number') {
+          api.post('/forum/poll/create', toPollPayload(pollForm), { params: { post: postId } })
+            .then(() => alertsManagerRef.current?.showAlert('success', 'Umfrage erfolgreich hinzugefügt!'))
             .catch(err => {
               console.error('Failed to create poll', err);
-              alertsManagerRef.current?.showAlert('warning', 'Beitrag erstellt, Umfrage konnte nicht gespeichert werden.');
-              navigate(`/Forum/Topic/${topicId}`);
-            });
+              alertsManagerRef.current?.showAlert('warning',
+                'Der Beitrag ist gespeichert, die Umfrage nicht. Du kannst sie im Beitrag mit „Umfrage hinzufügen“ erneut anlegen.');
+            })
+            .finally(() => navigate(target, { replace: true }));
         } else {
-          navigate(`/Forum/Topic/${topicId}`);
+          navigate(target, { replace: true });
         }
       })
       .catch(err => {
@@ -131,23 +122,11 @@ export default function TextEditor(props: TextEditorProps) {
       });
   };
 
-
-
-
-
-  // Read-only viewer
-  if (isReadOnly) {
-    return (
-      <ForumContent html={props.value || ''} />
-    );
-  }
-
-  // Block if no topicId context
   if (!topicId) {
     return (
       <Container maxWidth="sm" sx={{ py: 8, textAlign: 'center' }}>
         <Alert severity="error" sx={{ mb: 3 }}>
-          Fehler: Kein Thema-Kontext gefunden.
+          Kein Thema gewählt. Öffne ein Thema und wähle dort „Beitrag hinzufügen“.
         </Alert>
         <BackButton variant="contained" color="primary">
           Zurück zum Forum
@@ -156,99 +135,55 @@ export default function TextEditor(props: TextEditorProps) {
     );
   }
 
-  // Editor-specific styles: clickable images + resize handle indicator
-  const editorStyles = `
-    .ql-editor img {
-      max-width: 100%;
-      height: auto;
-      cursor: pointer;
-      transition: outline 0.15s;
-    }
-    .ql-editor img:hover {
-      outline: 2px solid rgba(255, 152, 0, 0.4);
-      outline-offset: 2px;
-    }
-    .ql-editor.ql-blank::before {
-      color: rgba(255, 255, 255, 0.55) !important;
-      font-style: italic;
-    }
-  `;
-
-  // Creation editor — styled to match forum aesthetic
   return (
-    <>
-      <style>{editorStyles}</style>
     <Container maxWidth="xl" sx={{ px: { xs: 1, md: 3 }, py: 3 }}>
+      <BackButton variant="text" sx={{ mb: 2 }} fallbackPath={`/Forum/Topic/${topicId}`} />
 
-      {/* Back */}
-      <BackButton variant="text" sx={{ mb: 2 }} />
+      <Typography variant="h4" component="h1" sx={{ fontWeight: 'bold', color: 'primary.main', mb: 3 }}>
+        Neuen Beitrag erstellen
+      </Typography>
 
-      {/* Page heading */}
-      <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" component="h1" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
-          Neuen Beitrag erstellen
-        </Typography>
-      </Box>
-
-      {/* Editor card — same border/bg tokens as Accordion */}
       <Box sx={{
         border: '1px solid rgba(255, 255, 255, 0.08)',
         borderRadius: 2,
         overflow: 'hidden',
         bgcolor: 'background.paper',
       }}>
-        {/* Header bar matching AccordionSummary look */}
-        <Box sx={{
-          px: 3,
-          py: 2,
-          borderBottom: '2px solid rgba(255, 255, 255, 0.08)',
-        }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 'bold' }}>
+        <Box sx={{ px: 3, py: 2, borderBottom: '2px solid rgba(255, 255, 255, 0.08)' }}>
+          <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 'bold' }}>
             Beitragsdetails
           </Typography>
         </Box>
 
         <Box sx={{ p: { xs: 2, md: 3 } }}>
           <Stack spacing={3}>
-
-            {/* Title */}
             <TextField
               label="Beitragstitel"
               variant="outlined"
               fullWidth
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              slotProps={{ htmlInput: { maxLength: 50 } }}
-              helperText={`${title.length}/50`}
+              slotProps={{ htmlInput: { maxLength: TITLE_MAX_LENGTH } }}
+              helperText={`${title.length}/${TITLE_MAX_LENGTH}`}
             />
 
-            {/* Rich text editor — resizable container */}
             <Box>
-              <Typography variant="caption" sx={{ display: 'block', mb: 1, color: 'rgba(255, 255, 255, 0.55)' }}>
-                Inhalt (Bilder per Drag &amp; Drop oder Copy-Paste einfügen)
+              <Typography variant="caption" sx={{ display: 'block', mb: 1, color: 'text.secondary' }}>
+                Inhalt (Bilder über das Bild-Symbol, per Drag &amp; Drop oder Einfügen)
               </Typography>
-              <Box
-                sx={{
-                  resize: 'vertical',
-                  overflow: 'auto',
-                  minHeight: 200,
-                  height: 350,
-                  '& .quill': { height: '100%' },
-                  '& .ql-container': { height: 'calc(100% - 42px) !important' },
-                }}
-              >
-                <ForumQuill
-                  value={content}
-                  onChange={setContent}
-                  placeholder="Schreibe deinen Beitrag hier..."
-                />
-              </Box>
+              {/* Grows with the text, so the toolbar can wrap on phones without hiding the writing area. */}
+              <ForumQuill
+                value={content}
+                onChange={setContent}
+                placeholder="Schreibe deinen Beitrag hier..."
+                autoGrow
+                minHeight={isPhone ? 200 : 300}
+              />
             </Box>
 
             <Divider />
 
-            {/* Poll toggle */}
-            <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+            <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
               <FormControlLabel
                 control={
                   <Checkbox
@@ -283,15 +218,14 @@ export default function TextEditor(props: TextEditorProps) {
 
             {error && <Alert severity="error">{error}</Alert>}
 
-            {/* Submit / Cancel */}
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 2 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 2, flexWrap: 'wrap' }}>
               <BackButton
                 variant="outlined"
                 color="error"
                 size="large"
                 disabled={saving}
-                sx={{ py: 1.5, px: 4 }}
                 startIcon={null}
+                fallbackPath={`/Forum/Topic/${topicId}`}
               >
                 Abbrechen
               </BackButton>
@@ -302,7 +236,6 @@ export default function TextEditor(props: TextEditorProps) {
                 endIcon={<SendIcon />}
                 onClick={handleSavePost}
                 disabled={saving}
-                sx={{ py: 1.5, px: 4 }}
               >
                 {saving ? 'Wird gespeichert...' : 'Beitrag speichern'}
               </Button>
@@ -311,10 +244,7 @@ export default function TextEditor(props: TextEditorProps) {
         </Box>
       </Box>
 
-
-
-      {/* Poll setup dialog */}
-      <Dialog open={pollDialogOpen} onClose={handleCancelPollDialog} maxWidth="sm" fullWidth disableScrollLock>
+      <Dialog open={pollDialogOpen} onClose={handleCancelPollDialog} maxWidth="sm" fullWidth fullScreen={isPhone}>
         <DialogTitle sx={{ fontWeight: 'bold' }}>Umfrage erstellen</DialogTitle>
         <DialogContent>
           <Box sx={{ mt: 1 }}>
@@ -330,8 +260,6 @@ export default function TextEditor(props: TextEditorProps) {
           </Button>
         </DialogActions>
       </Dialog>
-
     </Container>
-    </>
   );
 }

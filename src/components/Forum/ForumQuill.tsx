@@ -1,10 +1,9 @@
-import { forwardRef, useRef, useState, useEffect, useCallback, useMemo, useImperativeHandle, use, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
+import { forwardRef, useRef, useState, useEffect, useCallback, useMemo, useImperativeHandle, use, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import ReactQuill, { Quill } from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 import { Box } from '@mui/material';
 import api, { extractErrorMessage, getErrorData } from '../../helper/api';
 import { AlertsContext } from '../utils/AlertsManager';
-import ForumContent from './ForumContent';
 import MentionSuggestions from './MentionSuggestions';
 import useAuth from '../../context/useAuth';
 
@@ -18,8 +17,6 @@ export interface ForumQuillProps {
   placeholder?: string;
   /** Extra styles for the wrapping box. */
   style?: CSSProperties;
-  /** Shows the content as static HTML instead of an editor. */
-  readOnly?: boolean;
   height?: number | string;
   /** Grows with its content (text, pasted images) instead of scrolling inside a fixed height. */
   autoGrow?: boolean;
@@ -38,8 +35,6 @@ interface ResizeTarget {
   blot: QuillBlot;
   domNode: HTMLImageElement;
 }
-
-const noModules = { toolbar: false };
 
 // Quill builds the toolbar itself, so its buttons get their tooltips after it is rendered.
 const TOOLBAR_TOOLTIPS: ReadonlyArray<readonly [selector: string, label: string]> = [
@@ -94,7 +89,7 @@ async function resizeForumPhoto(file: File): Promise<Blob> {
   }
 }
 
-const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onChange, placeholder, style, readOnly, height, autoGrow, minHeight = 150 }, ref) => {
+const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onChange, placeholder, style, height, autoGrow, minHeight = 150 }, ref) => {
   const alertsManagerRef = use(AlertsContext);
   const { auth } = useAuth();
   const quillRef = useRef<ReactQuill>(null);
@@ -122,8 +117,8 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
     outlineRef.current.style.left = `${rect.left}px`;
     outlineRef.current.style.width = `${rect.width}px`;
     outlineRef.current.style.height = `${rect.height}px`;
-    handleRef.current.style.top = `${rect.bottom - 8}px`;
-    handleRef.current.style.left = `${rect.right - 8}px`;
+    handleRef.current.style.top = `${rect.bottom - handleRef.current.offsetHeight / 2}px`;
+    handleRef.current.style.left = `${rect.right - handleRef.current.offsetWidth / 2}px`;
     rafRef.current = requestAnimationFrame(sync);
   }, [resizeTarget]);
 
@@ -138,8 +133,8 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
       outlineRef.current.style.height = `${rect.height}px`;
     }
     if (handleRef.current) {
-      handleRef.current.style.top = `${rect.bottom - 8}px`;
-      handleRef.current.style.left = `${rect.right - 8}px`;
+      handleRef.current.style.top = `${rect.bottom - handleRef.current.offsetHeight / 2}px`;
+      handleRef.current.style.left = `${rect.right - handleRef.current.offsetWidth / 2}px`;
     }
     rafRef.current = requestAnimationFrame(syncHandlePos);
     return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); };
@@ -157,8 +152,8 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
     }
   }, [resizeTarget]);
 
-  // Drag handlers
-  const handleDragStart = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
+  // Drag handlers: pointer events, so the handle works with a finger as well as a mouse.
+  const handleDragStart = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     if (!resizeTarget) return;
@@ -171,16 +166,18 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
 
   useEffect(() => {
     if (!isDragging) return;
-    const handleMove = (e: MouseEvent) => {
+    const handleMove = (e: PointerEvent) => {
       const dx = e.clientX - dragRef.current.startX;
       commitImageWidth(dragRef.current.startWidth + dx);
     };
     const handleUp = () => setIsDragging(false);
-    document.addEventListener('mousemove', handleMove);
-    document.addEventListener('mouseup', handleUp);
+    document.addEventListener('pointermove', handleMove);
+    document.addEventListener('pointerup', handleUp);
+    document.addEventListener('pointercancel', handleUp);
     return () => {
-      document.removeEventListener('mousemove', handleMove);
-      document.removeEventListener('mouseup', handleUp);
+      document.removeEventListener('pointermove', handleMove);
+      document.removeEventListener('pointerup', handleUp);
+      document.removeEventListener('pointercancel', handleUp);
     };
   }, [isDragging, commitImageWidth]);
 
@@ -189,14 +186,12 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
     const input = document.createElement('input');
     input.setAttribute('type', 'file');
     input.setAttribute('accept', 'image/*');
-    input.style.display = 'none';
 
+    // The input is never added to the page: click() opens the file picker without it, and
+    // nothing is left behind when the picker is cancelled.
     input.onchange = async () => {
       const file = input.files?.[0];
-      if (!file) {
-        document.body.removeChild(input);
-        return;
-      }
+      if (!file) return;
       try {
         const formData = new FormData();
         formData.append('file', await resizeForumPhoto(file), file.name);
@@ -217,19 +212,16 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
           alertsManagerRef.current?.showAlert('error', getErrorData(err)
             ? extractErrorMessage(err) : 'Bild konnte nicht hochgeladen werden');
         }
-      } finally {
-        document.body.removeChild(input);
       }
     };
 
-    document.body.appendChild(input);
     input.click();
   }, [alertsManagerRef]);
 
   // Click-to-select images for resize
   useEffect(() => {
     const quill = quillRef.current;
-    if (!quill || readOnly) return;
+    if (!quill) return;
     const editor = quill.getEditor();
 
     const handleClick = (e: MouseEvent) => {
@@ -260,10 +252,9 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
       editor.root.removeEventListener('click', handleClick);
       document.removeEventListener('click', handleOutside);
     };
-  }, [readOnly]);
+  }, []);
 
   const myModules = useMemo(() => {
-    if (readOnly) return noModules;
     return {
       table: true, // Enables Quill's native table module
       toolbar: {
@@ -281,11 +272,10 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
         },
       },
     };
-  }, [readOnly, imageHandler]);
+  }, [imageHandler]);
 
   // ReactQuill (re)creates the editor and its toolbar when the modules change.
   useEffect(() => {
-    if (readOnly) return;
     const toolbar = quillRef.current?.getEditor().getModule('toolbar') as { container?: HTMLElement } | undefined;
     const container = toolbar?.container;
     if (!container) return;
@@ -295,29 +285,7 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
         el.setAttribute('aria-label', label);
       });
     }
-  }, [readOnly, myModules]);
-
-  // Displaying content needs no editor; ForumContent renders the stored HTML directly.
-  if (readOnly) {
-    return <ForumContent html={value} />;
-  }
-
-  const editorStyles = `
-    .ql-editor img {
-      max-width: 100%;
-      height: auto;
-      cursor: pointer;
-      transition: outline 0.15s;
-    }
-    .ql-editor img:hover {
-      outline: 2px solid rgba(255, 152, 0, 0.4);
-      outline-offset: 2px;
-    }
-    .ql-editor.ql-blank::before {
-      color: rgba(255, 255, 255, 0.55) !important;
-      font-style: italic;
-    }
-  `;
+  }, [myModules]);
 
   return (
     <Box
@@ -325,6 +293,11 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
         position: 'relative',
         width: '100%',
         height: autoGrow ? 'auto' : height || '100%',
+        // Editor look, the same everywhere the editor is used (new post, reply, editing).
+        '& .ql-toolbar.ql-snow, & .ql-container.ql-snow': { borderColor: 'rgba(255, 255, 255, 0.12)' },
+        '& .ql-editor img': { maxWidth: '100%', height: 'auto', cursor: 'pointer', transition: 'outline 0.15s' },
+        '& .ql-editor img:hover': { outline: '2px solid rgba(255, 152, 0, 0.4)', outlineOffset: '2px' },
+        '& .ql-editor.ql-blank::before': { color: 'rgba(255, 255, 255, 0.55)', fontStyle: 'italic' },
         ...(autoGrow && {
           '& .ql-container': { height: 'auto' },
           '& .ql-editor': { height: 'auto', minHeight, overflowY: 'visible' },
@@ -332,7 +305,6 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
         ...style,
       }}
     >
-      <style>{editorStyles}</style>
       <ReactQuill
         ref={quillRef}
         theme="snow"
@@ -361,11 +333,13 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
           />
           <Box
             ref={handleRef}
-            onMouseDown={handleDragStart}
+            onPointerDown={handleDragStart}
             sx={{
               position: 'fixed',
-              width: 16,
-              height: 16,
+              // Larger on touch screens, where a finger has to hit it.
+              width: { xs: 24, sm: 16 },
+              height: { xs: 24, sm: 16 },
+              touchAction: 'none',
               bgcolor: '#ff9800',
               border: '2px solid #fff',
               cursor: 'nwse-resize',

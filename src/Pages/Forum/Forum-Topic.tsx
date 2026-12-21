@@ -1,4 +1,4 @@
-import { useReducer, useState, useEffect, useCallback } from 'react';
+import { useReducer, useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import type { AxiosResponse } from 'axios';
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
@@ -6,7 +6,7 @@ import useAuth from '../../context/useAuth';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 import Box from '@mui/material/Box';
-import Grid from '@mui/material/Grid';
+import Paper from '@mui/material/Paper';
 import Divider from '@mui/material/Divider';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -18,12 +18,8 @@ import ForumIcon from '@mui/icons-material/Forum';
 import EventNoteIcon from '@mui/icons-material/EventNote';
 import BackButton from '../../components/Navigation/BackButton';
 
-import Accordion from '@mui/material/Accordion';
-import AccordionSummary from '@mui/material/AccordionSummary';
-import AccordionDetails from '@mui/material/AccordionDetails';
-
 // Eigene
-import Post from '../../components/Forum/Posts';
+import PostList from '../../components/Forum/PostList';
 import { convertTimestamp, hasRequiredRole, isModerator } from '../../helper/converter';
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
 import ForumChips from '../../components/Forum/ForumChips';
@@ -67,23 +63,28 @@ export default function Forum_Topic() {
   const { posts, postTotal, topicData, loading, error, errorStatus } = fetchState;
   // Posts are paged and ordered on the server: pinned first, then by last activity.
   const [paging, setPaging] = useState({ page: 0, size: 10 });
+  // Read by loads that start later (retry, login change), so they keep the chosen page size.
+  const pageSizeRef = useRef(paging.size);
+  // Only the latest request may show its result: quick page clicks can answer out of order.
+  const requestGeneration = useRef(0);
+  // Bumped by "Erneut versuchen".
+  const [attempt, setAttempt] = useState(0);
 
-  const fetchTopicData = useCallback(() => {
-    const controller = new AbortController();
+  // Loaded once the session is known, and again when the viewer changes: which posts are
+  // visible depends on the role.
+  useEffect(() => {
+    if (!ready) return;
+    const generation = ++requestGeneration.current;
+    const size = pageSizeRef.current;
     dispatch({ type: 'FETCH_START' });
-    setPaging(p => ({ ...p, page: 0 }));
+    setPaging({ page: 0, size });
 
     Promise.all([
-      api.get<ForumPost[]>('/forum/post', {
-        params: { topic: id, page: 0, size: paging.size },
-        signal: controller.signal,
-      }),
-      api.get<ForumTopic[]>('/forum/topic', {
-        params: { topicId: id },
-        signal: controller.signal,
-      })
+      api.get<ForumPost[]>('/forum/post', { params: { topic: id, page: 0, size } }),
+      api.get<ForumTopic[]>('/forum/topic', { params: { topicId: id } }),
     ])
       .then(([postsRes, topicRes]) => {
+        if (generation !== requestGeneration.current) return;
         dispatch({
           type: 'FETCH_SUCCESS',
           posts: postsRes.data || [],
@@ -92,33 +93,23 @@ export default function Forum_Topic() {
         });
       })
       .catch(error => {
-        if (error.code === 'ERR_CANCELED') return;
+        if (generation !== requestGeneration.current) return;
         console.error(error);
-        dispatch({
-          type: 'FETCH_ERROR',
-          payload: extractErrorMessage(error),
-          status: getErrorStatus(error) || 0,
-        });
+        dispatch({ type: 'FETCH_ERROR', payload: extractErrorMessage(error), status: getErrorStatus(error) || 0 });
       });
-
-    return () => {
-      controller.abort();
-    };
-    // Reloaded when the viewer changes: which posts are visible depends on the role.
-  }, [id, auth.userId, auth.roles]);
-
-  // Waits for the session, so the first load already sees what this viewer may see.
-  useEffect(() => {
-    if (!ready) return;
-    const cleanup = fetchTopicData();
-    return cleanup;
-  }, [ready, fetchTopicData]);
+  }, [ready, id, auth.userId, auth.roles, attempt]);
 
   const loadPostPage = (page: number, size: number) => {
+    const generation = ++requestGeneration.current;
+    pageSizeRef.current = size;
     setPaging({ page, size });
     api.get<ForumPost[]>('/forum/post', { params: { topic: id, page, size } })
-      .then(res => dispatch({ type: 'PAGE_SUCCESS', posts: res.data || [], postTotal: totalOf(res) }))
+      .then(res => {
+        if (generation !== requestGeneration.current) return;
+        dispatch({ type: 'PAGE_SUCCESS', posts: res.data || [], postTotal: totalOf(res) });
+      })
       .catch(error => {
+        if (generation !== requestGeneration.current) return;
         console.error(error);
         dispatch({ type: 'FETCH_ERROR', payload: extractErrorMessage(error), status: getErrorStatus(error) || 0 });
       });
@@ -140,7 +131,7 @@ export default function Forum_Topic() {
           severity={isRateLimit ? 'warning' : 'error'}
           sx={{ mb: 3 }}
           action={
-            <Button color="inherit" size="small" startIcon={<RefreshIcon />} onClick={fetchTopicData}>
+            <Button color="inherit" size="small" startIcon={<RefreshIcon />} onClick={() => setAttempt(a => a + 1)}>
               Erneut versuchen
             </Button>
           }
@@ -182,62 +173,48 @@ export default function Forum_Topic() {
         topicName={topic}
       />
 
-      {/* Topic header */}
-      <Accordion expanded sx={{ mb: 2, border: '1px solid rgba(255,255,255,0.08)' }}>
-        <AccordionSummary
-          aria-controls="topic-header-content"
-          id="topic-header"
-          sx={{
-            cursor: 'default',
-            py: 0.5,
-            '& .MuiAccordionSummary-content': {
-              width: '100%',
-              margin: 0,
-            },
-            '&:hover': { backgroundColor: 'rgba(255,255,255,0.02)' }
-          }}
-        >
-          <Grid container spacing={2} sx={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-            <Grid size={{ xs: 12, md: 4 }}>
-              <Typography variant="h5" component="h1" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
-                {topic}
-              </Typography>
-            </Grid>
-            <Grid size={{ xs: 12, md: 8 }} sx={{ display: 'flex', justifyContent: { md: 'flex-end' } }}>
-              <Box sx={{ display: { xs: 'none', md: 'block' }, '@media (min-width: 450px)': { display: 'block' } }}>
-                <ForumChips items={topicChips} />
-              </Box>
-            </Grid>
-          </Grid>
-        </AccordionSummary>
+      <Paper sx={{ mb: 2, border: '1px solid rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+        <Box sx={{
+          px: 2,
+          py: 1.5,
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 1.5,
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}>
+          <Typography variant="h5" component="h1" sx={{ fontWeight: 'bold', color: 'primary.main', overflowWrap: 'anywhere' }}>
+            {topic}
+          </Typography>
+          <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
+            <ForumChips items={topicChips} />
+          </Box>
+        </Box>
 
         <Divider />
 
-
-        <AccordionDetails sx={{ p: isTreasury ? { xs: 1, md: 2 } : 0 }}>
+        <Box sx={{ p: isTreasury ? { xs: 1, md: 2 } : 0 }}>
           {isTreasury ? (
             <TreasuryWidget standalone />
           ) : (
             <>
-            {topicData.specialType === 'FEES' && auth.isAuthenticated && (
-              <FeesTopicIntro canManage={isModerator(auth.roles)} />
-            )}
-            <Post
-              posts={posts}
-              canAdd={auth.isAuthenticated && hasRequiredRole(auth.roles, topicData.postRole || 'Besucher')
-                && (topicData.specialType !== 'FEES' || isModerator(auth.roles))}
-              topicId={id}
-              topic={topic}
-              total={postTotal}
-              page={paging.page}
-              rowsPerPage={paging.size}
-              onPageChange={loadPostPage}
-            />
+              {topicData.specialType === 'FEES' && auth.isAuthenticated && (
+                <FeesTopicIntro canManage={isModerator(auth.roles)} />
+              )}
+              <PostList
+                posts={posts}
+                canAdd={auth.isAuthenticated && hasRequiredRole(auth.roles, topicData.postRole || 'Besucher')
+                  && (topicData.specialType !== 'FEES' || isModerator(auth.roles))}
+                topicId={topicData.id}
+                total={postTotal}
+                page={paging.page}
+                rowsPerPage={paging.size}
+                onPageChange={loadPostPage}
+              />
             </>
           )}
-        </AccordionDetails>
-      </Accordion>
-
+        </Box>
+      </Paper>
     </Container>
   );
 }

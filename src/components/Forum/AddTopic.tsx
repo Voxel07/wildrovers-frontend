@@ -38,7 +38,7 @@ interface AddTopicProps {
     /** Closes the dialog. */
     callback: () => void;
     /** Called after an edit was saved. */
-    onAddTopic: () => void;
+    onAddTopic?: () => void;
     /** Called with the topic name before the request, to show it right away. */
     onOptimisticAdd?: (topicName: string) => void;
     onAddTopicSuccess?: (topic: ForumTopic) => void;
@@ -49,21 +49,9 @@ interface TopicFormValues {
     Topic: string;
 }
 
+/** Content padding; the surrounding Dialog (see ForumFormDialog) provides size and scrolling. */
 const style = {
-    position: 'absolute',
-    top: '10%',
-    left: '50%',
-    transform: 'translate(-50%, 0)',
-    width: { xs: '90%', sm: 450, md: 500 },
-    maxWidth: '95%',
-    maxHeight: '85vh',
-    overflowY: 'auto',
-    bgcolor: 'background.paper',
-    border: '1px solid rgba(255, 255, 255, 0.1)',
-    borderRadius: 2,
-    boxShadow: 24,
     p: { xs: 2.5, sm: 4 },
-    boxSizing: 'border-box',
 };
 
 const AddTopic = ({ ref, ...props }: AddTopicProps) => {
@@ -141,7 +129,7 @@ const AddTopic = ({ ref, ...props }: AddTopicProps) => {
 
             props.callback();
             if (isEdit) {
-                props.onAddTopic();
+                props.onAddTopic?.();
             } else if (props.onAddTopicSuccess) {
                 props.onAddTopicSuccess(response.data);
             }
@@ -152,7 +140,7 @@ const AddTopic = ({ ref, ...props }: AddTopicProps) => {
 
             if (resCode === 401) {
                 resData = "Nicht angemeldet!";
-            } else if (resCode === 403 || resCode === 406) {
+            } else if (resCode === 403) {
                 resData = extractErrorMessage(error) || "Du bist für diese Aktion nicht berechtigt!";
             } else if (resCode === 429) {
                 resData = "Zu viele Anfragen — bitte warte einen Moment.";
@@ -180,7 +168,7 @@ const AddTopic = ({ ref, ...props }: AddTopicProps) => {
     return (
         <div ref={ref} tabIndex={-1}>
             <Container className="Form-Container" sx={style}>
-                <Typography sx={{ marginBottom: 5 }}>
+                <Typography variant="h6" component="h2" sx={{ mb: 3, fontWeight: 'bold' }}>
                     {props.topicToEdit ? 'Thema editieren' : `Neues Thema zu ${props.category.name} hinzufügen`}
                 </Typography>
                 <form onSubmit={handleFormSubmit(onSubmit)} className="Form">

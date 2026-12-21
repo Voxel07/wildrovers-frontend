@@ -1,5 +1,5 @@
-import { useReducer, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { useReducer, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 import useAuth from '../../context/useAuth';
 
@@ -15,6 +15,8 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 // Eigene
 import Category from '../../components/Forum/Category';
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
+import AddCategory from '../../components/Forum/AddCategory';
+import ForumFormDialog from '../../components/Forum/ForumFormDialog';
 import type { ForumCategory } from '../../types';
 
 interface State {
@@ -50,8 +52,21 @@ function reducer(state: State, action: Action): State {
 export default function Forum_Categories() {
     const { id } = useParams();
     const { auth, ready } = useAuth();
+    const navigate = useNavigate();
     const [state, dispatch] = useReducer(reducer, initialState);
     const { category, loading, error, errorStatus } = state;
+    const [editingCategory, setEditingCategory] = useState<ForumCategory | null>(null);
+    // All categories, for the "Reihenfolge" choice in the edit form (this page shows only one).
+    const [allCategories, setAllCategories] = useState<ForumCategory[]>([]);
+
+    useEffect(() => {
+        if (!editingCategory) return;
+        let cancelled = false;
+        api.get<ForumCategory[]>('/forum/category')
+            .then(res => { if (!cancelled) setAllCategories(res.data ?? []); })
+            .catch(err => console.error('Failed to load categories', err));
+        return () => { cancelled = true; };
+    }, [editingCategory]);
 
     const fetchCategory = () => {
         const controller = new AbortController();
@@ -125,13 +140,13 @@ export default function Forum_Categories() {
                 <ForumBreadcrumbs categoryName={category[0].category} />
             )}
             {category.length
-                ? category.map((cat, index) => (
+                ? category.map(cat => (
                     <Category
                         key={cat.id}
-                        currentIndex={index}
                         vals={cat}
-                        editCallback={() => {}}
-                        deleteCallback={() => {}}
+                        editCallback={setEditingCategory}
+                        // The category no longer exists: back to the forum overview.
+                        deleteCallback={() => navigate('/Forum', { replace: true })}
                         onCategoryUpdate={handleCategoryUpdate}
                     />
                 ))
@@ -141,6 +156,15 @@ export default function Forum_Categories() {
                     </Box>
                 )
             }
+
+            <ForumFormDialog open={!!editingCategory} onClose={() => setEditingCategory(null)}>
+                <AddCategory
+                    categoryToEdit={editingCategory}
+                    onAddCategory={fetchCategory}
+                    callback={() => setEditingCategory(null)}
+                    availableCategories={allCategories}
+                />
+            </ForumFormDialog>
         </Container>
     );
 }

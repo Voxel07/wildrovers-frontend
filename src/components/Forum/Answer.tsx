@@ -31,10 +31,12 @@ import ConfirmDialog from '../utils/ConfirmDialog';
 import VoteButtons from './VoteButtons';
 
 // Eigene
-import { convertTimestamp, isModerator } from '../../helper/converter';
+import { canManage, convertTimestamp } from '../../helper/converter';
+import { isEmptyHtml } from '../../helper/forumQuote';
 import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import type { ForumAnswer } from '../../types';
+import { touchTarget } from './touchTarget';
 
 interface AnswerProps {
   answer: ForumAnswer;
@@ -60,7 +62,7 @@ export default function Answer(props: AnswerProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const menuOpen = Boolean(menuAnchorEl);
 
-  const isCreatorOrAdmin = Boolean(auth.user) && (auth.user === answer.creator || isModerator(auth.roles));
+  const isCreatorOrAdmin = canManage(auth, answer.creatorId);
 
   const handleDelete = () => {
     setMenuAnchorEl(null);
@@ -85,7 +87,7 @@ export default function Answer(props: AnswerProps) {
   };
 
   const handleSaveEdit = () => {
-    if (!editContent || editContent.trim() === '' || editContent === '<p><br></p>') {
+    if (isEmptyHtml(editContent)) {
       alertsManagerRef.current?.showAlert('warning', 'Bitte gib einen Inhalt ein');
       return;
     }
@@ -171,19 +173,19 @@ export default function Answer(props: AnswerProps) {
                   {isEditing ? (
                     <Stack direction="row" spacing={0.5}>
                       <Tooltip title="Speichern">
-                        <IconButton size="small" color="primary" onClick={handleSaveEdit}>
+                        <IconButton size="small" sx={touchTarget} color="primary" onClick={handleSaveEdit}>
                           <SaveIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="Abbrechen">
-                        <IconButton size="small" color="error" onClick={handleCancelEdit}>
+                        <IconButton size="small" sx={touchTarget} color="error" onClick={handleCancelEdit}>
                           <CancelIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
                     </Stack>
                   ) : (
                     <>
-                      <IconButton aria-label="Weitere Aktionen" size="small" onClick={(e) => setMenuAnchorEl(e.currentTarget)}>
+                      <IconButton aria-label="Weitere Aktionen" size="small" sx={touchTarget} onClick={(e) => setMenuAnchorEl(e.currentTarget)}>
                         <MoreVertIcon fontSize="small" />
                       </IconButton>
                       <Menu
@@ -199,7 +201,11 @@ export default function Answer(props: AnswerProps) {
                           Link kopieren
                         </MenuItem>
                         {isCreatorOrAdmin && (
-                          <MenuItem onClick={() => setIsEditing(true)}>
+                          <MenuItem onClick={() => {
+                            // Starts from the current text, also after a background reload.
+                            setEditContent(answer.content);
+                            setIsEditing(true);
+                          }}>
                             <EditIcon fontSize="small" sx={{ mr: 1 }} />
                             Antwort bearbeiten
                           </MenuItem>
@@ -223,20 +229,15 @@ export default function Answer(props: AnswerProps) {
           <Grid size={{ xs: 12 }}>
             {isEditing ? (
               <Box sx={{ mb: 1 }}>
-                <style>{`.reply-editor .ql-container.ql-snow, .reply-editor .ql-toolbar.ql-snow { border-color: rgba(255,255,255,0.12) !important; }`}</style>
-                <style>{`.reply-editor .ql-editor.ql-blank::before { color: rgba(255,255,255,0.55) !important; font-style: italic; }`}</style>
-                <Box className="reply-editor">
-                  <ForumQuill
-                    value={editContent}
-                    onChange={setEditContent}
-                    placeholder="Schreibe deine Antwort..."
-                    autoGrow
-                  />
-                </Box>
+                <ForumQuill
+                  value={editContent}
+                  onChange={setEditContent}
+                  placeholder="Schreibe deine Antwort..."
+                  autoGrow
+                />
               </Box>
             ) : (
-              <Box className="reply-body-content" sx={{ pl: 0.5 }}>
-                <style>{`.reply-body-content .ql-container.ql-snow { border: none !important; } .reply-body-content .ql-editor { padding: 0; }`}</style>
+              <Box sx={{ pl: 0.5 }}>
                 <ForumContent html={answer.content} />
               </Box>
             )}
@@ -252,7 +253,7 @@ export default function Answer(props: AnswerProps) {
                   dislikes={answer.dislikes}
                   myVote={answer.myVote ?? null}
                 />
-                {onQuote && auth.user && (
+                {onQuote && (
                   <Button size="small" startIcon={<FormatQuoteIcon />} onClick={() => onQuote(answer)}>
                     Zitieren
                   </Button>

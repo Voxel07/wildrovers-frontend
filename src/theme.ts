@@ -1,4 +1,6 @@
 import { createTheme } from '@mui/material/styles';
+// German default texts for MUI components (pagination, autocomplete, alerts, ...).
+import { deDE } from '@mui/material/locale';
 
 const theme = createTheme({
   palette: {
@@ -95,6 +97,6 @@ const theme = createTheme({
       },
     },
   },
-});
+}, deDE);
 
 export default theme;

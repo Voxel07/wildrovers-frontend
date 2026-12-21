@@ -25,7 +25,12 @@ export function quoteHtml(author: string | null | undefined, html: string | null
   return `<blockquote><strong>${escapeHtml(who)}</strong> ${escapeHtml(text)}</blockquote><p><br></p>`;
 }
 
-/** Whether reply editor content is empty (Quill writes "<p><br></p>" for an empty editor). */
+/**
+ * Whether editor content is empty: no text and no image or table. Quill writes "<p><br></p>" for
+ * an empty editor, and one more paragraph per Enter, so comparing with that string is not enough.
+ */
 export function isEmptyHtml(html: string | null | undefined): boolean {
-  return !html || html.trim() === '' || html === '<p><br></p>';
+  if (!html) return true;
+  if (/<(img|iframe|video|table)\b/i.test(html)) return false;
+  return html.replace(/<[^>]*>/g, '').replace(/&nbsp;|\u00a0/g, '').trim() === '';
 }

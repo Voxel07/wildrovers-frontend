@@ -47,6 +47,8 @@ export default function ForumSearch() {
   const page = Math.max(1, Number(params.get('seite') ?? 1) || 1);
   const [hits, setHits] = useState<ForumSearchHit[]>([]);
   const [total, setTotal] = useState(0);
+  // The server stops after a fixed number of matches; then older results are missing.
+  const [capped, setCapped] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Bumped by "Erneut versuchen" to run the same search again.
@@ -75,6 +77,7 @@ export default function ForumSearch() {
           const counted = Number(res.headers?.['x-total-count']);
           setHits(parsed);
           setTotal(Number.isFinite(counted) && counted >= parsed.length ? counted : parsed.length);
+          setCapped(res.headers?.['x-search-capped'] === 'true');
         }
         setLoading(false);
       })
@@ -115,8 +118,13 @@ export default function ForumSearch() {
       ) : query.trim().length >= 2 && !error && (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {total === 0 ? 'Keine Treffer.' : total === 1 ? '1 Beitrag gefunden' : `${total} Beiträge gefunden`}
+            {total === 0 ? 'Keine Treffer.' : total === 1 ? '1 Beitrag gefunden' : `${capped ? 'Mehr als ' : ''}${total} Beiträge gefunden`}
           </Typography>
+          {capped && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              Es gibt mehr Treffer, als angezeigt werden können; ältere fehlen. Füge weitere Suchwörter hinzu, um die Suche einzugrenzen.
+            </Alert>
+          )}
           <Stack spacing={1.5}>
             {hits.map(hit => {
               const target = hit.postMatches || !hit.answerId

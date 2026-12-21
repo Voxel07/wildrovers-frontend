@@ -7,10 +7,7 @@ import Container from '@mui/material/Container';
 import Button from '@mui/material/Button';
 import AddCircleOutlineOutlinedIcon from '@mui/icons-material/AddCircleOutlineOutlined';
 import Typography from '@mui/material/Typography';
-import Modal from '@mui/material/Modal';
-import Grid from '@mui/material/Grid';
 import Stack from '@mui/material/Stack';
-import TableSortLabel from '@mui/material/TableSortLabel';
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -18,11 +15,10 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 // Eigene
 import Category from '../../components/Forum/Category';
 import AddCategory from '../../components/Forum/AddCategory';
-import Skeleton_Category from '../../components/Forum/Skeleton_Category';
+import ForumFormDialog from '../../components/Forum/ForumFormDialog';
+import CategorySkeleton from '../../components/Forum/CategorySkeleton';
 import ForumSearchField from '../../components/Forum/ForumSearchField';
 import type { ForumCategory, ForumTopic } from '../../types';
-
-type SortField = 'position' | 'category' | 'creator' | 'creationDate' | 'topicCount' | 'visibility';
 
 // Stable empty list, so categories without topics do not get a new prop on every render.
 const NO_TOPICS: ForumTopic[] = [];
@@ -33,29 +29,23 @@ const Forum = () => {
     // Topics of all visible categories, grouped by category id (null: load per category)
     const [topicsByCategory, setTopicsByCategory] = useState<Record<number, ForumTopic[]> | null>(null);
     // Starts as loading: the first load waits for the session check.
-    const [loading, setloading] = useState(true);
+    const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [errorStatus, setErrorStatus] = useState<number | null>(null);
-    const [open, setOpen] = useState(false);
-    const handleOpen = () => { setOpen(true); };
-    const handleClose = () => { setOpen(false); };
-    const [updateData, setUpdateData] = useState(false);
-    const [sort, setSort] = useState<{ field: SortField; direction: 'asc' | 'desc' }>({ field: "position", direction: "asc" });
+    const [addOpen, setAddOpen] = useState(false);
+    const [reloadCount, setReloadCount] = useState(0);
     // Only the latest load may update the list (a login change can overtake a running load).
     const requestGeneration = useRef(0);
     // Bumped by every completed load: the categories mount anew and take the preloaded topics.
     const [dataVersion, setDataVersion] = useState(0);
-
-    // Category edit state
     const [editingCategory, setEditingCategory] = useState<ForumCategory | null>(null);
 
-    const handleUpdate = () => {
-      setUpdateData(prev => !prev);
-    }
-
-    const fetchCategories = () => {
+    // Get all categories once the session is known, and again whenever the viewer
+    // changes, since visibility depends on the role.
+    useEffect(() => {
+        if (!ready) return;
         const generation = ++requestGeneration.current;
-        setloading(true);
+        setLoading(true);
         setError(null);
         setErrorStatus(null);
         Promise.all([
@@ -80,57 +70,31 @@ const Forum = () => {
             }
             setCategories(response.data);
             setDataVersion(v => v + 1);
-            setloading(false);
+            setLoading(false);
         })
         .catch(err => {
             if (generation !== requestGeneration.current) return;
             console.error(err);
             setError(extractErrorMessage(err));
             setErrorStatus(getErrorStatus(err) || 0);
-            setloading(false);
+            setLoading(false);
         });
-    };
+    }, [ready, reloadCount, auth.userId, auth.roles]);
 
-    // Get all categories once the session is known, and again whenever the viewer
-    // changes, since visibility depends on the role.
-    useEffect(() => {
-        if (!ready) return;
-        fetchCategories();
-    }, [ready, updateData, auth.userId, auth.roles]);
+    const reload = () => setReloadCount(c => c + 1);
 
     const handleDelete = (deletedCategory: ForumCategory) => {
-        setCategories((prevCategories) => 
-            prevCategories.filter(category => category.id !== deletedCategory.id)
-        );
-    }
+        setCategories(prev => prev.filter(category => category.id !== deletedCategory.id));
+    };
 
     const handleCategoryUpdate = (updatedCategory: ForumCategory) => {
         setCategories(prev => prev.map(c => c.id === updatedCategory.id ? updatedCategory : c));
     };
 
-    const sortedCategories = [...categories].sort((a, b) => {
-        const fieldA = (a[sort.field] ?? 0) as number | string;
-        const fieldB = (b[sort.field] ?? 0) as number | string;
-        const comparison = fieldA < fieldB ? -1 : fieldA > fieldB ? 1 : 0;
-        return sort.direction === "asc" ? comparison : -comparison;
-    });
+    // The order moderators chose ("Reihenfolge" in the category form).
+    const sortedCategories = [...categories].sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id);
 
-    const categoryComponents = sortedCategories.map((category, index) => (
-        <Category
-          key={`${category.id}-${dataVersion}`}
-          currentIndex={index}
-          vals={category}
-          topics={topicsByCategory ? (topicsByCategory[category.id] ?? NO_TOPICS) : undefined}
-          editCallback={(cat) => setEditingCategory(cat)}
-          deleteCallback={handleDelete}
-          onCategoryUpdate={handleCategoryUpdate}
-        />
-    ));
-
-    const handleSort = (field: SortField) => {
-        const newDirection = sort.direction === "asc" ? "desc" : "asc";
-        setSort({ field, direction: newDirection });
-    };
+    const closeForm = () => { setAddOpen(false); setEditingCategory(null); };
 
     return (
         <Container maxWidth="xl" sx={{ mt: 4, mb: 4, px: { xs: 1, md: 3 } }}>
@@ -142,94 +106,23 @@ const Forum = () => {
                     <ForumSearchField />
                 </Box>
                 {auth.isAuthenticated && (auth.roles !== 'Besucher' || auth.canCreateCategory) && (
-                    <Button 
-                        variant="contained" 
+                    <Button
+                        variant="contained"
                         color="primary"
-                        startIcon={<AddCircleOutlineOutlinedIcon />} 
-                        onClick={handleOpen}
+                        startIcon={<AddCircleOutlineOutlinedIcon />}
+                        onClick={() => setAddOpen(true)}
                     >
                         Kategorie hinzufügen
                     </Button>
                 )}
             </Box>
 
-            {/* Table Header */}
-            <Box sx={{ 
-                px: 3, 
-                py: 2, 
-                backgroundColor: 'background.paper', 
-                borderRadius: '8px 8px 0 0',
-                borderBottom: '2px solid rgba(255, 255, 255, 0.08)',
-                display: { xs: 'none', md: 'block' }
-            }}>
-                <Grid container sx={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Grid size={{ xs: 3 }}>
-                        <Stack direction="row" spacing={2}>
-                            <TableSortLabel
-                              active={sort.field === "position"}
-                              direction={sort.direction}
-                              onClick={() => handleSort("position")}
-                            >
-                              <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>Pos</Typography>
-                            </TableSortLabel>
-                            <TableSortLabel
-                              active={sort.field === "category"}
-                              direction={sort.direction}
-                              onClick={() => handleSort("category")}
-                            >
-                              <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>Name</Typography>
-                            </TableSortLabel>
-                        </Stack>
-                    </Grid>
-                    <Grid size={{ xs: 9 }}>
-                        <Grid container spacing={4} sx={{ flexDirection: 'row', pl: 2 }}>
-                            <Grid size={{ xs: 3 }}>
-                                <TableSortLabel
-                                  active={sort.field === "creator"}
-                                  direction={sort.direction}
-                                  onClick={() => handleSort("creator")}
-                                >
-                                  <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>Ersteller</Typography>
-                                </TableSortLabel>
-                            </Grid>
-                            <Grid size={{ xs: 3 }}>
-                                <TableSortLabel
-                                  active={sort.field === "creationDate"}
-                                  direction={sort.direction}
-                                  onClick={() => handleSort("creationDate")}
-                                >
-                                  <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>Erstellungsdatum</Typography>
-                                </TableSortLabel>
-                            </Grid>
-                            <Grid size={{ xs: 3 }}>
-                                <TableSortLabel
-                                  active={sort.field === "topicCount"}
-                                  direction={sort.direction}
-                                  onClick={() => handleSort("topicCount")}
-                                >
-                                  <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>Themen</Typography>
-                                </TableSortLabel>
-                            </Grid>
-                            <Grid size={{ xs: 3 }}>
-                                <TableSortLabel
-                                  active={sort.field === "visibility"}
-                                  direction={sort.direction}
-                                  onClick={() => handleSort("visibility")}
-                                >
-                                  <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>Sichtbarkeit</Typography>
-                                </TableSortLabel>
-                            </Grid>
-                        </Grid>
-                    </Grid>
-                </Grid>
-            </Box>
-
-            <Stack spacing={2} sx={{ mt: { xs: 0, md: 2 } }}>
+            <Stack spacing={2}>
                 {error && (
                     <Alert
                         severity={errorStatus === 429 ? 'warning' : 'error'}
                         action={
-                            <Button color="inherit" size="small" startIcon={<RefreshIcon />} onClick={fetchCategories}>
+                            <Button color="inherit" size="small" startIcon={<RefreshIcon />} onClick={reload}>
                                 Erneut versuchen
                             </Button>
                         }
@@ -241,9 +134,18 @@ const Forum = () => {
                     </Alert>
                 )}
                 {!error && categories.length ? (
-                    categoryComponents
+                    sortedCategories.map(category => (
+                        <Category
+                            key={`${category.id}-${dataVersion}`}
+                            vals={category}
+                            topics={topicsByCategory ? (topicsByCategory[category.id] ?? NO_TOPICS) : undefined}
+                            editCallback={setEditingCategory}
+                            deleteCallback={handleDelete}
+                            onCategoryUpdate={handleCategoryUpdate}
+                        />
+                    ))
                 ) : !error && loading ? (
-                    <Skeleton_Category />
+                    <CategorySkeleton />
                 ) : !error ? (
                     <Box sx={{ textAlign: 'center', py: 8, bgcolor: 'background.paper', borderRadius: 2 }}>
                         <Typography color="text.secondary">Keine Kategorien vorhanden. Erstelle die erste!</Typography>
@@ -251,20 +153,14 @@ const Forum = () => {
                 ) : null}
             </Stack>
 
-            <Modal
-                disableScrollLock
-                open={open || !!editingCategory}
-                onClose={() => { handleClose(); setEditingCategory(null); }}
-            >
-                <Box>
-                    <AddCategory 
-                        categoryToEdit={editingCategory}
-                        onAddCategory={handleUpdate} 
-                        callback={() => { handleClose(); setEditingCategory(null); }} 
-                        aviableCategories={categories} 
-                    />
-                </Box>
-            </Modal>
+            <ForumFormDialog open={addOpen || !!editingCategory} onClose={closeForm}>
+                <AddCategory
+                    categoryToEdit={editingCategory}
+                    onAddCategory={reload}
+                    callback={closeForm}
+                    availableCategories={categories}
+                />
+            </ForumFormDialog>
         </Container>
     );
 }

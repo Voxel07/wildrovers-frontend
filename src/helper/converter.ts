@@ -33,3 +33,12 @@ export function hasRequiredRole(userRole: string | null | undefined, requiredRol
 export function isModerator(userRole: string | null | undefined): boolean {
   return hasRequiredRole(userRole, "Vorstand");
 }
+
+/**
+ * Whether the signed-in user may edit or delete an item: its creator (compared by id, so a
+ * renamed account keeps its rights) or a moderator. Same rule as the backend.
+ */
+export function canManage(auth: { userId: number | null; roles: string | null }, creatorId: number | null | undefined): boolean {
+  if (auth.userId == null) return false;
+  return (creatorId != null && creatorId === auth.userId) || isModerator(auth.roles);
+}

@@ -5,6 +5,8 @@ WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 COPY . .
+# Unit tests first: a failing test stops the image build (this build is the frontend's CI).
+RUN bun test ./tests
 ARG RELEASE_VERSION
 
 # Set placeholder values so they are baked into the compiled files and run build
