@@ -7,12 +7,12 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import api, { extractErrorMessage } from '../../helper/api';
+import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 import { packingMatches, packingPrice } from '../../helper/packing';
-import type { InventoryFields, InventoryItem, PackingTemplate } from '../../helper/packing';
+import type { InventoryFields, InventoryItem, PackingListFields, PackingTemplate } from '../../helper/packing';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import ConfirmDialog from '../../components/utils/ConfirmDialog';
-import { InventoryForm, TemplateForm } from './PackingForms';
+import { InventoryForm, losesPledges, TemplateForm } from './PackingForms';
 import { formatDate } from '../../helper/dateFormat';
 
 type Kind = 'inventory' | 'templates' | 'assemblies';
@@ -67,7 +67,7 @@ export default function InventoryPage() {
     setDeletion(null);
   }, [kind]);
 
-  async function save(fields: InventoryFields | Omit<PackingTemplate, 'id'>) {
+  async function save(fields: InventoryFields | PackingListFields) {
     if (!editor) return;
     setBusy(true);
     try {
@@ -77,7 +77,12 @@ export default function InventoryPage() {
       setEditor(null);
       setReload(value => value + 1);
     } catch (err) {
-      alerts.current?.showAlert('error', extractErrorMessage(err));
+      if (!losesPledges(err)) {
+        alerts.current?.showAlert('error', extractErrorMessage(err));
+        // The form keeps its input; opened again it starts from the current list.
+        if (getErrorStatus(err) === 409) setReload(value => value + 1);
+      }
+      throw err;
     } finally {
       setBusy(false);
     }
@@ -245,7 +250,7 @@ export default function InventoryPage() {
 
       {editor && kind === 'inventory' && (
         <InventoryForm item={editor.item && !('items' in editor.item) ? editor.item : null}
-          busy={busy} onClose={() => setEditor(null)} onSave={save} />
+          busy={busy} onClose={() => setEditor(null)} onSave={fields => { save(fields).catch(() => { /* shown by save */ }); }} />
       )}
       {editor && kind !== 'inventory' && (
         <TemplateForm template={editor.item && 'items' in editor.item ? editor.item : null}

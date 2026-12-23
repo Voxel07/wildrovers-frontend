@@ -31,7 +31,7 @@ import ConfirmDialog from '../utils/ConfirmDialog';
 import VoteButtons from './VoteButtons';
 
 // Eigene
-import { canManage, convertTimestamp } from '../../helper/converter';
+import { authorName, canManage, convertTimestamp } from '../../helper/converter';
 import { isEmptyHtml } from '../../helper/forumQuote';
 import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../../components/utils/AlertsManager';
@@ -143,13 +143,13 @@ export default function Answer(props: AnswerProps) {
             <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
               <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
                 <Avatar
-                  alt={answer.creator ? answer.creator[0].toUpperCase() : 'U'}
+                  alt={authorName(answer.creator)[0].toUpperCase()}
                   src={apiUrl(answer.creatorPhotoUrl)}
                   sx={{ bgcolor: 'secondary.main', color: 'secondary.contrastText', width: 32, height: 32, fontWeight: 'bold', fontSize: '0.9rem', flexShrink: 0 }}
                 />
                 <Box sx={{ minWidth: 0 }}>
                   <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
-                    {answer.creator}
+                    {authorName(answer.creator)}
                     <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary', ml: 1 }}>
                       <Box component="span" sx={{ display: 'none', '@media (min-width: 450px)': { display: 'inline' } }}>
                         {convertTimestamp(answer.creationDate)}

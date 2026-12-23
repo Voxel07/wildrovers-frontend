@@ -110,11 +110,20 @@ export function safePollLink(link: string | null | undefined): string | null {
   }
 }
 
+/** A typed link as it is sent: null for none; spaces inside are escaped as browsers do. */
+export function linkValue(link: string): string | null {
+  return link.trim().replace(/\s/g, '%20') || null;
+}
+
 /** @returns an error message for the user, or null if the poll can be saved */
 export function validatePoll(poll: PollForm): string | null {
   if (!poll.question.trim()) return 'Bitte gib eine Umfrage-Frage ein.';
   if (poll.closingDate !== null && (!poll.closingDate || poll.closingDate < pollToday())) {
     return 'Bitte wähle für das Abstimmungsende heute oder ein späteres Datum.';
+  }
+  // Leaving a saved option out of the request would delete it together with its votes.
+  if (poll.options.some((o) => o.id != null && o.optionText.trim() === '')) {
+    return 'Eine Option hat keinen Text mehr. Gib ihr einen oder entferne sie; dabei gehen ihre Stimmen verloren.';
   }
   const filled = filledOptions(poll);
   if (filled.length < 2) return 'Bitte gib mindestens 2 Optionen ein.';
@@ -144,13 +153,13 @@ export function toPollPayload(poll: PollForm): PollPayload {
     maxVotes: poll.allowMultiple && poll.maxVotes.trim() !== '' ? Number(poll.maxVotes) : null,
     anonymous: poll.anonymous,
     closingDate: poll.closingDate,
-    link: poll.link.trim() || null,
+    link: linkValue(poll.link),
     options: filledOptions(poll).map((o) => ({
       id: o.id,
       optionText: o.optionText.trim(),
       optionDate: o.optionDate || null,
       optionEndDate: o.optionDate ? (o.optionEndDate || null) : null,
-      link: o.link.trim() || null,
+      link: linkValue(o.link),
     })),
   };
 }

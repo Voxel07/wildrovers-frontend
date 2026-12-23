@@ -114,6 +114,7 @@ bun run dev              # http://localhost:5173
 | `bun run build` | Type check and production build into `dist/` |
 | `bun run preview` | Serve the production build |
 | `bun run typecheck` | Type check only |
+| `bun lint` | Bun's built-in linter (needs Bun 1.5; no config or plugins) |
 
 ### Configuration (`.env`)
 
@@ -123,10 +124,12 @@ bun run dev              # http://localhost:5173
 | `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID`, `VITE_OIDC_REDIRECT_URI` | Single sign-on |
 | `VITE_IMMICH_PROXY_URL`, `VITE_IMMICH_KIOSK_URL` | Photo server for the gallery |
 | `VITE_OPENOBSERVE_*` | Optional usage monitoring (only after consent) |
+| `CSP_FRAME_SOURCES` | Container only, required: space-separated HTTPS origins that may be embedded, e.g. the photo kiosk |
 
 ## Deployment
 
 The `Dockerfile` builds the app with Bun and serves it with nginx. The configuration values are
 baked in as placeholders at build time and replaced from environment variables when the container
 starts (`entrypoint.sh`), so one image works for every environment. The GitHub workflow
-`build-frontend.yml` builds the image for releases.
+`build-frontend.yml` builds the image when a tag points to a commit on `master`; a tag on any other
+commit fails the workflow.

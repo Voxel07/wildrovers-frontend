@@ -3,6 +3,7 @@ import api, { extractErrorMessage } from '../../helper/api';
 import type { CollectiveOrder } from '../../types';
 
 import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
@@ -13,6 +14,7 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 
 import { AlertsContext } from '../utils/AlertsManager';
+import useDiscardGuard from '../../hooks/useDiscardGuard';
 import OrderWidget from './OrderWidget';
 import OrderItemsEditor from './OrderItemsEditor';
 import { createEmptyOrder, toOrderPayload, validateOrder } from '../../helper/orderForm';
@@ -33,13 +35,20 @@ export default function OrderSection({ postId, visible, createOpen, onCreateClos
   const alerts = use(AlertsContext);
   const [orders, setOrders] = useState<CollectiveOrder[]>([]);
   const [form, setForm] = useState(createEmptyOrder);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const fullScreen = useMediaQuery(useTheme().breakpoints.down('sm'));
 
   const load = useCallback(() => {
     api.get<CollectiveOrder[]>('/forum/order', { params: { post: postId } })
-      .then(({ data }) => setOrders(data ?? []))
-      .catch((error) => console.error('Failed to load collective orders', error));
+      .then(({ data }) => {
+        setOrders(data ?? []);
+        setLoadError(null);
+      })
+      .catch((error) => {
+        console.error('Failed to load collective orders', error);
+        setLoadError(extractErrorMessage(error));
+      });
   }, [postId]);
 
   useEffect(load, [load]);
@@ -50,6 +59,7 @@ export default function OrderSection({ postId, visible, createOpen, onCreateClos
     onCreateClose();
     setForm(createEmptyOrder());
   };
+  const [requestClose, confirmation] = useDiscardGuard(createOpen, form, closeDialog);
 
   const handleCreate = async () => {
     const validationError = validateOrder(form);
@@ -72,6 +82,11 @@ export default function OrderSection({ postId, visible, createOpen, onCreateClos
 
   return (
     <>
+      {visible && loadError && (
+        <Alert severity="error" sx={{ mb: 4 }} action={<Button color="inherit" size="small" onClick={load}>Erneut versuchen</Button>}>
+          Die Sammelbestellungen konnten nicht geladen werden: {loadError}
+        </Alert>
+      )}
       {visible && orders.length > 0 && (
         <Stack spacing={3} sx={{ mb: 4 }}>
           {orders.map((order) => (
@@ -88,7 +103,7 @@ export default function OrderSection({ postId, visible, createOpen, onCreateClos
 
       <Dialog
         open={createOpen}
-        onClose={closeDialog}
+        onClose={requestClose}
         maxWidth="sm"
         fullWidth
         fullScreen={fullScreen}
@@ -99,12 +114,13 @@ export default function OrderSection({ postId, visible, createOpen, onCreateClos
           <OrderItemsEditor value={form} onChange={setForm} autoFocus />
         </DialogContent>
         <DialogActions sx={{ p: 2.5 }}>
-          <Button onClick={closeDialog} color="inherit">Abbrechen</Button>
+          <Button onClick={requestClose} color="inherit">Abbrechen</Button>
           <Button onClick={handleCreate} variant="contained" disabled={submitting}>
             {submitting ? 'Wird angelegt...' : 'Anlegen'}
           </Button>
         </DialogActions>
       </Dialog>
+      {confirmation}
     </>
   );
 }

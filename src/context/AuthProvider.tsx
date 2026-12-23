@@ -1,4 +1,4 @@
-import { createContext, useState, useEffect, useCallback, useMemo, type ReactNode } from "react";
+import { createContext, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from "react";
 import { isAxiosError } from "axios";
 import { setTelemetryUser } from "../helper/telemetry";
 import api, { acceptNoSession, apiUrl, isTransientAuthError, markSessionRestored, refreshSession, rememberSession, type SessionInfo } from "../helper/api";
@@ -19,9 +19,12 @@ export interface AuthContextValue {
     auth: AuthState;
     /** True once the initial session check has finished. */
     ready: boolean;
+    /** Who was logged in when the session expired, while the login dialog is open; otherwise null. */
+    expiredAuth: AuthState | null;
     /** Login and logout: also tells the other open tabs. */
     setSession: (session: SessionInfo | null) => void;
     reloadSession: () => Promise<void>;
+    /** Rejects when the server could not be reached: the session cookies still exist then. */
     logout: (options?: { everywhere?: boolean }) => Promise<void>;
 }
 
@@ -62,13 +65,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     // Tokens live in HttpOnly cookies; this state only holds who is logged in.
     const [auth, setAuthState] = useState<AuthState>(ANONYMOUS);
     const [ready, setReady] = useState(false);
-    const [sessionExpired, setSessionExpired] = useState(false);
+    const [expiredAuth, setExpiredAuth] = useState<AuthState | null>(null);
+    const lastAuth = useRef<AuthState | null>(null);
 
     // Keeps the same object when nothing changed, so pages that depend on `auth`
     // do not reload their data on every periodic session check.
     const applySession = useCallback((session: SessionInfo | null | undefined) => {
         const next = fromSession(session);
         const keys = Object.keys(next) as Array<keyof AuthState>;
+        if (next.isAuthenticated) {
+            lastAuth.current = next;
+            // Logged in again, here or in another tab.
+            setExpiredAuth(null);
+        }
         setAuthState((prev) => (keys.every((k) => prev[k] === next[k]) ? prev : next));
     }, []);
 
@@ -115,9 +124,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             await api.post('/auth/logout', null, { params: everywhere ? { all: true } : undefined, _skipAuthRetry: true });
         } catch (e) {
             console.error('Logout error:', e);
-        } finally {
-            setSession(null);
+            if (isTransientAuthError(e)) throw e;
         }
+        setExpiredAuth(null);
+        setSession(null);
     }, [setSession]);
 
     useEffect(() => {
@@ -148,7 +158,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     // Refreshes triggered by the API layer (expiry, 401) update the state here.
     useEffect(() => {
         const onSession = (e: Event) => applySession((e as CustomEvent<SessionInfo>).detail);
-        const onExpired = () => setSessionExpired(true);
+        const onExpired = () => setExpiredAuth(lastAuth.current);
         window.addEventListener('auth-session', onSession);
         window.addEventListener('auth-expired', onExpired);
         return () => {
@@ -180,16 +190,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }, [auth.user, auth.userId]);
 
     const value = useMemo<AuthContextValue>(
-        () => ({ auth, ready, setSession, reloadSession: loadSession, logout }),
-        [auth, ready, setSession, loadSession, logout]
+        () => ({ auth, ready, expiredAuth, setSession, reloadSession: loadSession, logout }),
+        [auth, ready, expiredAuth, setSession, loadSession, logout]
     );
 
     return (
         <AuthContext value={value}>
             {children}
             <SessionExpiredDialog
-                open={sessionExpired && !auth.isAuthenticated}
-                onClose={() => setSessionExpired(false)}
+                open={expiredAuth !== null && !auth.isAuthenticated}
+                onClose={() => setExpiredAuth(null)}
             />
         </AuthContext>
     );

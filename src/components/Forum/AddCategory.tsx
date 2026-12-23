@@ -20,12 +20,17 @@ import Button from '@mui/material/Button';
 import { Container, Typography, Box } from '@mui/material';
 import Autocomplete from '@mui/material/Autocomplete';
 import { AlertsContext } from '../../components/utils/AlertsManager';
+import useAuth from '../../context/useAuth';
+import { hasRequiredRole } from '../../helper/converter';
 import type { ForumCategory } from '../../types';
 
 interface Choice {
     label: string;
     id: number;
 }
+
+const RANKS: Choice[] = ['Besucher', 'Frischling', 'Mitglied', 'Vorstand', 'Admin'].map((label, id) => ({ label, id }));
+const rankChoice = (label: string | null | undefined) => RANKS.find(r => r.label === label) ?? null;
 
 interface AddCategoryProps {
     ref?: Ref<HTMLDivElement>;
@@ -51,6 +56,10 @@ const style = {
 const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
     const [state, setState] = useState<{ resCode: number | null; resData: string | null }>({ resCode: null, resData: null });
     const alertsManagerRef = use(AlertsContext);
+    const { auth } = useAuth();
+    // Nobody can choose a role above their own; one that is already set stays selectable.
+    const ranksWith = (current: string | null | undefined) =>
+        RANKS.filter(r => r.label === current || hasRequiredRole(auth.roles, r.label));
 
     /**
      * Places in the order: the backend moves the category to this zero-based index of the list
@@ -69,25 +78,22 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
     const choiceForPosition = (position: number | null | undefined) =>
         position == null ? null : positionChoices.find(c => c.id === Math.min(position, positionChoices.length - 1)) ?? null;
 
-    const [selectedValuePos, setSelectedValuePos] = useState<Choice | null>(() => choiceForPosition(props.categoryToEdit?.position));
+    // undefined: not touched, so the category keeps its place. The list may load after the form opened,
+    // so the place to show is worked out on every render instead of being stored once.
+    const [chosenPos, setChosenPos] = useState<Choice | null | undefined>(undefined);
+    const selectedValuePos = chosenPos === undefined ? choiceForPosition(props.categoryToEdit?.position) : chosenPos;
     
-    const [selectedValueVis, setSelectedValueVis] = useState<Choice | null>(() => {
-        const visibility = props.categoryToEdit?.visibility;
-        if (visibility) {
-            return posibleRanks.find(r => r.label === visibility) || null;
-        }
-        return null;
-    });
+    const [selectedValueVis, setSelectedValueVis] = useState<Choice>(() => rankChoice(props.categoryToEdit?.visibility) ?? RANKS[0]);
 
     // Who may create topics and posts; null: everyone who can read the category.
     const [selectedPostRole, setSelectedPostRole] = useState<Choice | null>(() =>
-        posibleRanks.find(r => r.label === props.categoryToEdit?.postRole) || null);
+        rankChoice(props.categoryToEdit?.postRole));
 
     const validationSchema = yup.object({
         Name: yup
             .string()
             .required("Du musst dem Ding schon einen Namen geben")
-            .min(3, "Name muss min. 3 Zeichen haben")
+            .min(4, "Name muss min. 4 Zeichen haben")
             .max(35, "Name darf max. 35 Zeichen haben"),
     });
 
@@ -104,14 +110,9 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
         reset({
             Name: props.categoryToEdit ? props.categoryToEdit.category : '',
         });
-        setSelectedValuePos(choiceForPosition(props.categoryToEdit?.position));
-        const visibility = props.categoryToEdit?.visibility;
-        if (visibility) {
-            setSelectedValueVis(posibleRanks.find(r => r.label === visibility) || null);
-        } else {
-            setSelectedValueVis(null);
-        }
-        setSelectedPostRole(posibleRanks.find(r => r.label === props.categoryToEdit?.postRole) || null);
+        setChosenPos(undefined);
+        setSelectedValueVis(rankChoice(props.categoryToEdit?.visibility) ?? RANKS[0]);
+        setSelectedPostRole(rankChoice(props.categoryToEdit?.postRole));
     }, [props.categoryToEdit, reset]);
 
     async function saveCategoryToDB(vals: CategoryFormValues) {
@@ -119,8 +120,9 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
         const url = '/forum/category';
         const data: { id?: number; category: string; position: number | null; visibility: string; postRole: string } = {
             category: vals.Name,
-            position: selectedValuePos ? selectedValuePos.id : null,
-            visibility: selectedValueVis ? selectedValueVis.label : 'Besucher',
+            // null: an edited category keeps its place, a new one goes last.
+            position: chosenPos?.id ?? null,
+            visibility: selectedValueVis.label,
             // Empty: everyone who can read the category may post.
             postRole: selectedPostRole ? selectedPostRole.label : '',
         };
@@ -142,8 +144,8 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
             props.callback();
             props.onAddCategory();
             reset({ Name: '' });
-            setSelectedValuePos(null);
-            setSelectedValueVis(null);
+            setChosenPos(undefined);
+            setSelectedValueVis(RANKS[0]);
         } catch (error) {
             console.log(getErrorData(error));
             const resCode = getErrorStatus(error) ?? 500;
@@ -193,8 +195,8 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
                             options={positionChoices}
                             getOptionLabel={(option) => (option ? option.label : "")}
                             isOptionEqualToValue={(option, value) => option.id === value.id}
-                            onChange={(_event, newValue) => setSelectedValuePos(newValue)}
-                            value={selectedValuePos || null}
+                            onChange={(_event, newValue) => setChosenPos(newValue)}
+                            value={selectedValuePos}
                             renderInput={(params) => (
                                 <TextField
                                     {...params}
@@ -208,11 +210,12 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
                     ) : null}
 
                     <Autocomplete
-                        options={posibleRanks}
+                        options={ranksWith(props.categoryToEdit?.visibility)}
+                        disableClearable
                         getOptionLabel={(option) => option.label}
                         isOptionEqualToValue={(option, value) => option.label === value.label}
                         onChange={(_event, newValue) => setSelectedValueVis(newValue)}
-                        value={selectedValueVis || null}
+                        value={selectedValueVis}
                         renderInput={(params) => (
                             <TextField
                                 {...params}
@@ -225,7 +228,7 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
                     />
 
                     <Autocomplete
-                        options={posibleRanks}
+                        options={ranksWith(props.categoryToEdit?.postRole)}
                         getOptionLabel={(option) => option.label}
                         isOptionEqualToValue={(option, value) => option.label === value.label}
                         onChange={(_event, newValue) => setSelectedPostRole(newValue)}
@@ -264,12 +267,5 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
         </div>
     );
 };
-
-const posibleRanks: Choice[] = [
-    { label: 'Besucher', id: 1 },
-    { label: 'Frischling', id: 2 },
-    { label: 'Mitglied', id: 3 },
-    { label: 'Vorstand', id: 4 }
-];
 
 export default AddCategory;

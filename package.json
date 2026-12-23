@@ -14,7 +14,7 @@
   "dependencies": {
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
-    "@hookform/resolvers": "^7.0.22",
+    "@hookform/resolvers": "^7.0.25",
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
     "@mui/x-date-pickers": "^9.20.0",
@@ -22,7 +22,7 @@
     "@openobserve/browser-rum": "^0.4.3",
     "axios": "^1.22.0",
     "date-fns": "^4.4.0",
-    "dompurify": "^3.5.1",
+    "dompurify": "^3.5.2",
     "jspdf": "^4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -37,8 +37,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "eslint-plugin-react-hooks": "^7.1.1",
     "typescript": "^7.1.2",
-    "vite": "^8.4.4"
+    "vite": "^8.4.5"
   }
 }

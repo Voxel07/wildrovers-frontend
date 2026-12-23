@@ -5,6 +5,74 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] 23.12.2026
+
+Needs the backend of the same release (`removedItemIds` and `seen` on collective orders, partial
+`POST /user`, plain-text event descriptions, `basedOn` for the rules, `revision` on packing lists).
+
+### Added
+- Collective orders: the organizer marks ordered items as delivered with the day and hands them out per
+  member ("Zahlungen"). Members mark their items as received themselves once they are delivered.
+
+### Changed
+- Orders and polls: closing a dialog with unsaved input asks first.
+- Events: events of several days stay in the list until they are over and show "Läuft gerade". The delete
+  dialog says when the forum post goes too.
+- Sign-up: names follow the rules of the backend (first and last name up to 100 characters, user name 3 to
+  50). The page after it says how long the code is valid.
+- User management: deleting a member pre-ticks only the account. The dialog says what stays when the
+  other boxes are left empty. "Speichern" is active only after the role was changed.
+- Content of deleted accounts shows "Gelöschtes Mitglied" as its author instead of "deleted" or "Unbekannt".
+- Privacy page: describes what is removed and what stays when an account is deleted, and names the
+  club correctly. The misspelled club name in the footer is fixed too.
+- Collective orders: a new quantity or price sets the payment back to "Offen" and says so.
+
+### Removed
+- Unused code: the old sidebar, the old member page, the collapsible mode of the Teamkasse and types nobody read.
+
+### Fixed
+- Forum: deleting the last answer of a page shows the page before it, and a link to an answer no longer
+  loads forever when loading fails.
+- Forum: editing an Admin-only category no longer makes it public.
+- Polls: emptying an option deleted its votes; it is refused now. Ticks not yet sent survive a reload, voter
+  names stay correct after an edit, and a poll refused with a new post names the reason.
+- Collective orders: a refused sign-up loads the current state, and load errors are shown.
+- Events: a failed load is shown as an error instead of "no events".
+- Logout says when the server cannot be reached; before, it only looked successful.
+- User management: Vorstand no longer sees the role "Admin", which it cannot assign.
+- Teamkasse: typing another name over a selected member still booked to that member and marked their
+  fee as paid.
+- Collective orders: editing loads the current order first and no longer deletes items others added
+  meanwhile. Clearing an item's name is an error instead of deleting it with its entries.
+- Collective orders: "Als bezahlt" is refused when the member's order changed since the page was
+  loaded; the new amount is shown.
+- Profile: when the notification settings cannot be loaded, the switches are locked and can be loaded
+  again. Before, saving then switched everything off. Testing the webhook keeps unsaved switches.
+- Forum: the `@` suggestions also find names with spaces while the second word is typed.
+- Forum: editing a category on its own page and saving moved it to the top of the forum.
+- Forum editor: dropped and pasted images are uploaded one by one like those of the image button. Large
+  or many images disappeared on saving before; now every image that fails is named.
+- Events: descriptions no longer show codes such as `&amp;`. The countdown was one day too high, so
+  "Heute!" almost never appeared.
+- Forum: visitors see their own answer to an event on its post.
+- Expired session: protected pages (profile, rules, packing lists, new post, user management) keep their
+  input until the login in the dialog. A click beside the dialog no longer closes it, and Authentik opens
+  in a new tab.
+- A lost connection while the session is renewed no longer logs out later; the renewal is repeated.
+- Profile: changing the photo, or confirming a new e-mail address, keeps unsaved edits.
+- Team: the page loads again after login and logout. It showed "undefined undefined" after a login and
+  kept names and ages after a logout.
+- Rules: a save is refused when someone else changed the rules meanwhile, and closing the editor with
+  unsaved text asks first.
+- Packing lists: a save is refused when the list changed meanwhile. Removing items with pledges asks first.
+- User management: saving one setting no longer resets others that were changed elsewhere.
+- Releases: tagging an older commit of `master` published nothing while the workflow stayed green. It
+  publishes now, and a tag that is not on `master` fails.
+
+### Development
+- `bun lint` (built into Bun 1.5) replaces the unused `eslint-plugin-react-hooks`; the image build
+  runs it and stops on any warning.
+
 ## [0.4.6] 21.12.2026
 
 Needs the backend with `directPayment` on treasury bookings (after 0.4.4, see its CHANGELOG), and

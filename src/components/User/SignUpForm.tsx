@@ -63,10 +63,11 @@ function SignUpForm() {
         });
     };
 
+    // Same limits as the backend (UserOrm).
     const validationSchema = yup.object({
-        firstName: yup.string().required("Vorname ist erforderlich").min(3, "Mindestens 3 Zeichen").max(20, "Max Länge 20"),
-        lastName: yup.string().required("Nachname ist erforderlich").min(3, "Mindestens 3 Zeichen").max(20, "Max 20 Zeichen"),
-        userName: yup.string().required("Benutzername ist erforderlich").max(20, "Max Länge 20"),
+        firstName: yup.string().trim().required("Vorname ist erforderlich").max(100, "Höchstens 100 Zeichen"),
+        lastName: yup.string().trim().required("Nachname ist erforderlich").max(100, "Höchstens 100 Zeichen"),
+        userName: yup.string().trim().required("Benutzername ist erforderlich").min(3, "Mindestens 3 Zeichen").max(50, "Höchstens 50 Zeichen").matches(/^[^@]*$/, "Der Benutzername darf kein @ enthalten"),
         password: yup.string().required("Passwort ist erforderlich").min(8, "Passwort muss min. 8 Zeichen haben").max(256, "Password darf max. 256 Zeichen haben"),
         passwordWdh: yup.string().required("Passwortwiederholung ist erforderlich").oneOf([yup.ref('password')], 'Passwörter müssen übereinstimmen'),
         email: yup.string().required("E-Mail ist erforderlich").email("Muss eine gültige E-Mail-Adresse sein"),

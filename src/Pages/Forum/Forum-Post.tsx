@@ -2,6 +2,7 @@ import { useEffect, useState, use, useCallback, useReducer, useRef } from 'react
 import { useParams, useNavigate, useLocation, Link as RouterLink } from 'react-router-dom';
 import api, { extractErrorMessage, getErrorData, getErrorStatus } from '../../helper/api';
 import useSessionDraft from '../../hooks/useSessionDraft';
+import useDiscardGuard from '../../hooks/useDiscardGuard';
 
 // Mui
 import Container from '@mui/material/Container';
@@ -49,7 +50,7 @@ import { createEmptyPoll, toPollPayload, validatePoll } from '../../helper/pollF
 import { isEmptyHtml, quoteHtml } from '../../helper/forumQuote';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import useAuth from '../../context/useAuth';
-import { canManage, convertTimestamp, hasRequiredRole, isModerator } from '../../helper/converter';
+import { authorName, canManage, convertTimestamp, hasRequiredRole, isModerator } from '../../helper/converter';
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
 import ForumChips from '../../components/Forum/ForumChips';
 import type { AttendanceStatus, EventAttendance, ForumAnswer, ForumPost, WrEvent } from '../../types';
@@ -139,6 +140,8 @@ export default function Forum_Post() {
   const [answerPage, setAnswerPage] = useState(1);
   const answerPageRef = useRef(1);
   const requestGeneration = useRef(0);
+  // A silent load that replaced the first one still has to end the loading state when it fails.
+  const postShownRef = useRef(false);
   const answerPageCount = Math.ceil(answerTotal / ANSWERS_PER_PAGE);
   const answersHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
@@ -175,10 +178,14 @@ export default function Forum_Post() {
    * loads on its own: when it fails, the post is still shown.
    */
   const fetchData = useCallback((silent = false, page = answerPageRef.current) => {
+    const previousPage = answerPageRef.current;
     answerPageRef.current = page;
     // Only the latest load may update the page (a login change can overtake a running load).
     const generation = ++requestGeneration.current;
-    if (!silent) dispatch({ type: 'FETCH_START' });
+    if (!silent) {
+      postShownRef.current = false;
+      dispatch({ type: 'FETCH_START' });
+    }
 
     Promise.all([
       api.get<ForumPost[]>("/forum/post", { params: { post: id } }),
@@ -187,13 +194,21 @@ export default function Forum_Post() {
       .then(([postRes, answersRes]) => {
         if (generation !== requestGeneration.current) return;
         const answerList = answersRes.data ?? [];
+        const answerTotal = Number(answersRes.headers?.['x-total-count'] ?? answerList.length);
+        const lastPage = Math.max(1, Math.ceil(answerTotal / ANSWERS_PER_PAGE));
+        // The last answer of this page was deleted: show the page before it.
+        if (page > lastPage) {
+          fetchDataRef.current(silent, lastPage);
+          return;
+        }
         setAnswerPage(page);
+        postShownRef.current = true;
         dispatch({
           type: 'FETCH_SUCCESS',
           payload: {
             post: postRes.data?.[0] ?? null,
             answers: answerList,
-            answerTotal: Number(answersRes.headers?.['x-total-count'] ?? answerList.length),
+            answerTotal,
           },
         });
       })
@@ -201,8 +216,9 @@ export default function Forum_Post() {
         if (generation !== requestGeneration.current) return;
         console.error("Error fetching post/answers", err);
         const status = getErrorStatus(err) || 0;
-        if (silent) {
+        if (silent && postShownRef.current) {
           // The post is still on screen; say that the refresh failed instead of replacing it.
+          answerPageRef.current = previousPage;
           alertsManagerRef.current?.showAlert('warning', status === 429
             ? 'Zu viele Anfragen — bitte warte einen Moment.'
             : `Aktualisieren fehlgeschlagen: ${extractErrorMessage(err)}`);
@@ -215,6 +231,8 @@ export default function Forum_Post() {
       .then(res => { if (generation === requestGeneration.current) dispatch({ type: 'EVENTS_LOADED', payload: res.data ?? [] }); })
       .catch(err => console.error("Error fetching the post's event", err));
   }, [id, alertsManagerRef]);
+  const fetchDataRef = useRef(fetchData);
+  useEffect(() => { fetchDataRef.current = fetchData; }, [fetchData]);
 
   // Loaded once the session is known, and again when the viewer changes: whether the
   // post is visible depends on the role.
@@ -323,6 +341,7 @@ export default function Forum_Post() {
     setCreatePollOpen(false);
     setPollForm(createEmptyPoll());
   };
+  const [requestClosePoll, confirmClosePoll] = useDiscardGuard(createPollOpen, pollForm, handleClosePollDialog);
 
   const handleCreatePollSubmit = () => {
     const validationError = validatePoll(pollForm);
@@ -417,7 +436,7 @@ export default function Forum_Post() {
   const canReply = isLoggedIn && (!post.locked || isModerator(auth.roles));
 
   const postChips = [
-    { tooltip: "Ersteller", icon: <PersonOutlineIcon />, label: post.creator || 'Unbekannt' },
+    { tooltip: "Ersteller", icon: <PersonOutlineIcon />, label: authorName(post.creator) },
     { tooltip: "Erstellungsdatum", icon: <EventNoteIcon />, label: convertTimestamp(post.creationDate) },
     { tooltip: "Antworten", icon: <ForumIcon />, label: post.answerCount },
     { tooltip: "Aufrufe", icon: <VisibilityIcon />, label: post.views }
@@ -642,7 +661,8 @@ export default function Forum_Post() {
         onCancel={() => setDeletePollId(null)}
       />
 
-      <Dialog open={createPollOpen} onClose={handleClosePollDialog} maxWidth="sm" fullWidth fullScreen={isPhone}>
+      {confirmClosePoll}
+      <Dialog open={createPollOpen} onClose={requestClosePoll} maxWidth="sm" fullWidth fullScreen={isPhone}>
         <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>
           Umfrage hinzufügen
         </DialogTitle>
@@ -650,7 +670,7 @@ export default function Forum_Post() {
           <PollOptionsEditor value={pollForm} onChange={setPollForm} autoFocus />
         </DialogContent>
         <DialogActions sx={{ p: 2.5 }}>
-          <Button onClick={handleClosePollDialog} color="inherit">
+          <Button onClick={requestClosePoll} color="inherit">
             Abbrechen
           </Button>
           <Button onClick={handleCreatePollSubmit} variant="contained" color="primary" disabled={submittingPoll}>

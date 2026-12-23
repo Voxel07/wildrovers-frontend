@@ -15,4 +15,16 @@ export function eventHasPassed(event: Pick<WrEvent, 'eventDate' | 'eventEndDate'
   return lastDay < today;
 }
 
+/**
+ * Calendar days from one date to another, whatever the times: 23:00 today to 01:00 tomorrow is 1.
+ * Rounded because a day has 23 or 25 hours when the clocks change.
+ */
+export function daysBetween(from: string | Date, to: string | Date): number {
+  const start = new Date(from);
+  const end = new Date(to);
+  start.setHours(0, 0, 0, 0);
+  end.setHours(0, 0, 0, 0);
+  return Math.round((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
+}
+
 export const PAST_EVENT_HINT = 'Das Event ist vorbei – Teilnahmen ändern nur noch Vorstand und Admins über „Teilnehmer“.';

@@ -34,6 +34,8 @@ type LoginAction =
 export interface SignInProps {
   /** Rendered inside a Modal (navbar, expired session) instead of as a page. */
   modal?: boolean;
+  /** The page behind the dialog holds unsaved input: whatever would leave it opens a new tab. */
+  keepPage?: boolean;
   /** Called when the dialog should close: after a login or when a link leaves it. */
   callback?: () => void;
   /** Extra hint shown below the form. */
@@ -108,7 +110,14 @@ const SignIn = forwardRef<HTMLDivElement, SignInProps>((props, ref) => {
       });
   }, [location.search, setSession, navigate]);
 
+  const linkProps = props.keepPage ? { target: '_blank', rel: 'noopener' } : { onClick: () => props.callback?.() };
+
   const handleLoginClick = async () => {
+    if (props.keepPage) {
+      // The new tab tells this one about the login (see the channel in helper/api.ts).
+      window.open('/Login', '_blank', 'noopener');
+      return;
+    }
     try {
       dispatch({ type: 'LOGIN_START' });
       // Modal logins return to the page they were opened on.
@@ -232,7 +241,7 @@ const SignIn = forwardRef<HTMLDivElement, SignInProps>((props, ref) => {
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 0.5 }}>
             <Link 
               to="/password-reset" 
-              onClick={() => { if (props.callback) props.callback(); }}
+              {...linkProps}
               style={{ color: '#ff9800', textDecoration: 'none', fontSize: '0.85rem', fontWeight: 500 }}
             >
               Passwort vergessen?
@@ -273,7 +282,7 @@ const SignIn = forwardRef<HTMLDivElement, SignInProps>((props, ref) => {
               Noch kein Konto?{' '}
               <Link 
                 to="/registrieren" 
-                onClick={() => { if (props.callback) props.callback(); }}
+                {...linkProps}
                 style={{ color: '#ff9800', textDecoration: 'none', fontWeight: 'bold' }}
               >
                 Jetzt registrieren

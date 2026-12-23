@@ -31,7 +31,7 @@ import AddTopic from './AddTopic';
 import ForumFormDialog from './ForumFormDialog';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import ConfirmDialog from '../utils/ConfirmDialog';
-import { canManage, convertTimestamp, formatNumber, hasRequiredRole } from '../../helper/converter';
+import { authorName, canManage, convertTimestamp, formatNumber, hasRequiredRole } from '../../helper/converter';
 import useAuth from '../../context/useAuth';
 import ForumChips, { type ForumChipItem } from './ForumChips';
 import type { ForumCategory, ForumTopic } from '../../types';
@@ -127,7 +127,7 @@ export default function Category(props: CategoryProps) {
   const isOwnPage = location.pathname.toLowerCase().startsWith(`/forum/category/${category.id}`);
 
   const categoryChips: ForumChipItem[] = [
-    { tooltip: "Ersteller", icon: <PersonIcon />, label: category.creator || 'Unbekannt' },
+    { tooltip: "Ersteller", icon: <PersonIcon />, label: authorName(category.creator) },
     { tooltip: "Erstellungsdatum", icon: <EventNoteIcon />, label: category.creationDate != null ? convertTimestamp(category.creationDate) : '' },
     { tooltip: "Themen", icon: <TopicIcon />, label: formatNumber(category.topicCount ?? 0) },
     { tooltip: "Sichtbarkeit", icon: <GroupIcon />, label: category.visibility, color: "error" }

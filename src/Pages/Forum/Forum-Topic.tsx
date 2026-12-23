@@ -20,7 +20,7 @@ import BackButton from '../../components/Navigation/BackButton';
 
 // Eigene
 import PostList from '../../components/Forum/PostList';
-import { convertTimestamp, hasRequiredRole, isModerator } from '../../helper/converter';
+import { authorName, convertTimestamp, hasRequiredRole, isModerator } from '../../helper/converter';
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
 import ForumChips from '../../components/Forum/ForumChips';
 import TreasuryWidget from '../../components/Treasury/TreasuryWidget';
@@ -159,7 +159,7 @@ export default function Forum_Topic() {
   const isTreasury = topicData.specialType === 'TREASURY';
 
   const topicChips = [
-    { tooltip: "Ersteller", icon: <PersonOutlineIcon />, label: creator || 'Unbekannt' },
+    { tooltip: "Ersteller", icon: <PersonOutlineIcon />, label: authorName(creator) },
     { tooltip: "Erstellungsdatum", icon: <EventNoteIcon />, label: convertTimestamp(creationDate, true) },
     ...(isTreasury ? [] : [{ tooltip: "Beiträge", icon: <ForumIcon />, label: postCount }]),
   ];
@@ -195,7 +195,7 @@ export default function Forum_Topic() {
 
         <Box sx={{ p: isTreasury ? { xs: 1, md: 2 } : 0 }}>
           {isTreasury ? (
-            <TreasuryWidget standalone />
+            <TreasuryWidget />
           ) : (
             <>
               {topicData.specialType === 'FEES' && auth.isAuthenticated && (

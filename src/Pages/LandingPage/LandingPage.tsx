@@ -110,14 +110,17 @@ export default function LandingPage() {
 
 
   const [events, setEvents] = useState<WrEvent[]>([]);
+  const [eventsState, setEventsState] = useState<'loading' | 'loaded' | 'failed'>('loading');
 
   useEffect(() => {
     api.get<WrEvent[]>('/event/upcoming', { params: { summary: true } })
       .then(res => {
         setEvents(res.data);
+        setEventsState('loaded');
       })
       .catch(err => {
         console.error("Error fetching upcoming events", err);
+        setEventsState('failed');
       });
   }, []);
 
@@ -333,7 +336,9 @@ export default function LandingPage() {
             )) : (
               <Grid size={{ xs: 12 }}>
                 <Typography align="center" color="text.secondary" sx={{ fontStyle: 'italic' }}>
-                  Aktuell keine Events geplant.
+                  {eventsState === 'loading' ? 'Events werden geladen…'
+                    : eventsState === 'failed' ? 'Die Events konnten nicht geladen werden. Bitte lade die Seite neu.'
+                      : 'Aktuell keine Events geplant.'}
                 </Typography>
               </Grid>
             )}

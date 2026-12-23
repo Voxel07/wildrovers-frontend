@@ -65,6 +65,9 @@ const api = axios.create({
 const REFRESH_MARGIN_MS = 60 * 1000;
 // After a refresh failed for a transient reason (offline, 5xx, 429), wait this long before retrying.
 const TRANSIENT_RETRY_MS = 10 * 1000;
+// Such a refresh is repeated on its own: if only the answer got lost, the backend repeats it for
+// two minutes and later treats the old token as stolen.
+const MAX_AUTO_RETRIES = 10;
 
 // When the current access cookie expires, in this browser's clock (ms); null while no session is known.
 let accessExpiresAt: number | null = null;
@@ -73,6 +76,18 @@ let refreshAt: number | null = null;
 let lastSession: SessionInfo | null = null;
 let refreshPromise: Promise<SessionInfo> | null = null;
 let retryRefreshAfter = 0;
+let autoRetries = 0;
+let autoRetryTimer: ReturnType<typeof setTimeout> | undefined;
+
+function retryRefreshLater(): void {
+  if (autoRetries >= MAX_AUTO_RETRIES) return;
+  autoRetries++;
+  clearTimeout(autoRetryTimer);
+  autoRetryTimer = setTimeout(() => {
+    // Another tab or request may have refreshed, or the user logged out.
+    if (refreshAt !== null && Date.now() >= refreshAt) refreshSession().catch(() => {});
+  }, TRANSIENT_RETRY_MS);
+}
 
 // On page load the access cookie (short-lived) is often already gone while the refresh
 // cookie is still valid. Until AuthProvider has restored the session, other requests
@@ -118,6 +133,7 @@ export function rememberSession(
     refreshAt = accessExpiresAt - Math.min(REFRESH_MARGIN_MS, remaining / 2);
     lastSession = session;
     retryRefreshAfter = 0;
+    autoRetries = 0;
   } else {
     accessExpiresAt = null;
     refreshAt = null;
@@ -168,7 +184,7 @@ function withTabLock<T>(fn: () => Promise<T>): Promise<T> {
 /**
  * Exchanges the refresh cookie for a new access cookie. Concurrent callers share one
  * request, and tabs take turns: the backend rotates the refresh token on every use, so
- * two tabs presenting the same token in a row could otherwise end the session.
+ * two tabs presenting the same token minutes apart would otherwise end the session.
  * Rejects with the request error; check isTransientAuthError() before treating it as a logout.
  */
 export function refreshSession(): Promise<SessionInfo> {
@@ -189,6 +205,8 @@ export function refreshSession(): Promise<SessionInfo> {
       } catch (err) {
         if (isTransientAuthError(err)) {
           retryRefreshAfter = Date.now() + TRANSIENT_RETRY_MS;
+          // No answer at all, or a server error after the token was already replaced; not a 429.
+          if (getErrorStatus(err) !== 429) retryRefreshLater();
           throw err;
         }
         // 401: the backend ended the session and cleared the cookies. 403: blocked or rejected.

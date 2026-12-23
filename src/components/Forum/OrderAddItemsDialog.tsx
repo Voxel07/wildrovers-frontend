@@ -10,6 +10,8 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 
 import OrderItemRows from './OrderItemRows';
+import useDiscardGuard from '../../hooks/useDiscardGuard';
+import { linkValue } from '../../helper/pollForm';
 import type { CollectiveOrder } from '../../types';
 import {
   linkError, makeOrderItem, MAX_ORDER_ITEMS, ORDER_ITEM_NAME_MAX, parsePrice, type OrderItemForm,
@@ -35,6 +37,7 @@ interface OrderAddItemsDialogProps {
 export default function OrderAddItemsDialog({ order, busy, onCancel, onSave, onInvalid }: OrderAddItemsDialogProps) {
   const fullScreen = useMediaQuery(useTheme().breakpoints.down('sm'));
   const [items, setItems] = useState<OrderItemForm[]>(() => [makeOrderItem()]);
+  const [requestClose, confirmation] = useDiscardGuard(true, items, onCancel);
   const remaining = Math.max(0, MAX_ORDER_ITEMS - order.items.length);
   const filled = items.filter((item) => item.name.trim() !== '');
 
@@ -54,12 +57,12 @@ export default function OrderAddItemsDialog({ order, busy, onCancel, onSave, onI
       if (itemLinkError) return onInvalid(itemLinkError);
     }
     await onSave(filled.map((item) => ({
-      name: item.name.trim(), price: parsePrice(item.price), link: item.link.trim() || null,
+      name: item.name.trim(), price: parsePrice(item.price), link: linkValue(item.link),
     })));
   };
 
   return (
-    <Dialog open onClose={onCancel} maxWidth="sm" fullWidth fullScreen={fullScreen} slotProps={dialogPaper}>
+    <Dialog open onClose={requestClose} maxWidth="sm" fullWidth fullScreen={fullScreen} slotProps={dialogPaper}>
       <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>Artikel hinzufügen</DialogTitle>
       <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
@@ -75,11 +78,12 @@ export default function OrderAddItemsDialog({ order, busy, onCancel, onSave, onI
         />
       </DialogContent>
       <DialogActions sx={{ p: 2.5 }}>
-        <Button onClick={onCancel} color="inherit">Abbrechen</Button>
+        <Button onClick={requestClose} color="inherit">Abbrechen</Button>
         <Button variant="contained" onClick={save} disabled={busy || filled.length === 0}>
           {filled.length > 1 ? `${filled.length} Artikel hinzufügen` : 'Hinzufügen'}
         </Button>
       </DialogActions>
+      {confirmation}
     </Dialog>
   );
 }

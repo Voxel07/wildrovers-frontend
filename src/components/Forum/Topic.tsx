@@ -23,7 +23,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 
 // Eigene
-import { canManage, convertTimestamp, formatNumber } from '../../helper/converter';
+import { authorName, canManage, convertTimestamp, formatNumber } from '../../helper/converter';
 import useAuth from '../../context/useAuth';
 import ForumChips from './ForumChips';
 import { AlertsContext } from '../../components/utils/AlertsManager';
@@ -140,7 +140,7 @@ export default function Topic(props: TopicProps) {
                 {topic}
               </Link>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                Erstellt am {creationDate != null ? convertTimestamp(creationDate, true) : ''} von {creator}
+                Erstellt am {creationDate != null ? convertTimestamp(creationDate, true) : ''} von {authorName(creator)}
               </Typography>
               {/* Phones: counters and last activity as one short line */}
               <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'block', sm: 'none' } }}>
@@ -180,7 +180,7 @@ export default function Topic(props: TopicProps) {
                 {latestPost.title}
               </Link>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                von {latestPost.creator || 'System'}
+                von {authorName(latestPost.creator)}
               </Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                 {lastActivity !== latestPost.creationDate ? 'Antwort ' : ''}{convertTimestamp(lastActivity)}

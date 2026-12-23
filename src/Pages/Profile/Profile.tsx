@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useReducer, use, type ChangeEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useReducer, useCallback, use, type ChangeEvent } from 'react';
 import api, { extractErrorMessage, apiUrl } from '../../helper/api';
 import { convertTimestamp } from '../../helper/converter';
 import useAuth from '../../context/useAuth';
@@ -23,6 +22,7 @@ import Chip from '@mui/material/Chip';
 import Divider from '@mui/material/Divider';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import TextField from '@mui/material/TextField';
 import PersonIcon from '@mui/icons-material/Person';
@@ -162,7 +162,6 @@ function profileReducer(state: ProfileState, action: ProfileAction): ProfileStat
 
 export default function Profile() {
   const { auth, reloadSession } = useAuth();
-  const navigate = useNavigate();
   const alertsManagerRef = use(AlertsContext);
   const [state, dispatch] = useReducer(profileReducer, initialProfileState);
   const { profile, loading, error } = state;
@@ -185,18 +184,21 @@ export default function Profile() {
   const [emailCode, setEmailCode] = useState('');
   const [confirmingEmail, setConfirmingEmail] = useState(false);
   const [notificationPreferences, setNotificationPreferences] = useState(emptyNotificationPreferences);
+  // The switches show and save real settings only once these are loaded.
+  const [notificationLoad, setNotificationLoad] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const [notificationSaving, setNotificationSaving] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
 
-  const fetchProfile = (silent = false) => {
+  /** {@code keepEdits}: the form is open, so only the e-mail address (just confirmed or discarded) follows. */
+  const fetchProfile = useCallback((silent = false, keepEdits = false) => {
     if (!silent) {
       dispatch({ type: 'FETCH_START' });
     }
     api.get<Profile>('/user/me', { params: { stats: true } })
       .then(response => {
         dispatch({ type: 'FETCH_SUCCESS', payload: response.data });
-        setEditData({
+        setEditData(current => keepEdits ? { ...current, email: response.data.email || '' } : {
           phrase: response.data.phrase || '',
           birthday: response.data.birthday || '',
           // Prefilled with the registration date, which is shown while no join date is set.
@@ -215,20 +217,28 @@ export default function Profile() {
           dispatch({ type: 'FETCH_FAILURE', payload: "Fehler beim Laden des Profils. Bitte vergewissere dich, dass du eingeloggt bist." });
         }
       });
-  };
+  }, []);
+
+  const fetchNotificationPreferences = useCallback(() => {
+    setNotificationLoad('loading');
+    api.get<NotificationPreferences>('/user/me/notifications')
+      .then(res => {
+        setNotificationPreferences(normalizeNotificationPreferences(res.data));
+        setNotificationLoad('loaded');
+      })
+      .catch(err => {
+        console.error("Error fetching notification preferences", err);
+        setNotificationLoad('failed');
+      });
+  }, []);
 
   useEffect(() => {
-    if (!auth.isAuthenticated) {
-      navigate('/Login');
-      return;
-    }
     // Events attended per year come with the profile statistics (eventsAttendedByYear);
     // loading every event with every attendance here cost ~2 MB per profile view.
     fetchProfile();
-    api.get<NotificationPreferences>('/user/me/notifications')
-      .then(res => setNotificationPreferences(normalizeNotificationPreferences(res.data)))
-      .catch(err => console.error("Error fetching notification preferences", err));
-  }, [auth, navigate]);
+    fetchNotificationPreferences();
+    // Only per account: `auth` also changes with the photo, and loading again would reset the open form.
+  }, [auth.userId, fetchProfile, fetchNotificationPreferences]);
 
   const toggleNotificationChannel = (resource: NotificationResource, channel: NotificationChannel) => {
     setNotificationPreferences(current => ({
@@ -261,7 +271,8 @@ export default function Profile() {
         alertsManagerRef.current?.showAlert('success', 'Webhook erfolgreich getestet.');
         return api.get<NotificationPreferences>('/user/me/notifications');
       })
-      .then(res => res && setNotificationPreferences(normalizeNotificationPreferences(res.data)))
+      // Only the webhook state: switches changed but not saved yet stay as they are.
+      .then(res => res && setNotificationPreferences(current => ({ ...current, webhook: normalizeNotificationPreferences(res.data).webhook })))
       .catch(err => alertsManagerRef.current?.showAlert('error', extractErrorMessage(err)));
   };
 
@@ -488,11 +499,11 @@ export default function Profile() {
     api.post('/user/me/email/confirm', { code: emailCode.trim() })
       .then(() => {
         setEmailCode('');
-        fetchProfile(true);
+        fetchProfile(true, editMode);
         alertsManagerRef.current?.showAlert('success', 'Neue E-Mail-Adresse bestätigt.');
       })
       .catch(err => {
-        fetchProfile(true);
+        fetchProfile(true, editMode);
         alertsManagerRef.current?.showAlert('error', extractErrorMessage(err) || 'Bestätigung fehlgeschlagen.');
       })
       .finally(() => setConfirmingEmail(false));
@@ -502,7 +513,7 @@ export default function Profile() {
     api.delete('/user/me/email/pending')
       .then(() => {
         setEmailCode('');
-        fetchProfile(true);
+        fetchProfile(true, editMode);
         alertsManagerRef.current?.showAlert('info', 'Änderung der E-Mail-Adresse verworfen.');
       })
       .catch(err => alertsManagerRef.current?.showAlert('error', extractErrorMessage(err) || 'Fehler beim Verwerfen.'));
@@ -953,6 +964,7 @@ export default function Profile() {
                           size="small"
                           variant="outlined"
                           value={editData.phrase}
+                          slotProps={{ htmlInput: { maxLength: 255 } }}
                           onChange={handleEditChange}
                           sx={{ mt: 1 }}
                         />
@@ -1068,6 +1080,12 @@ export default function Profile() {
             E-Mails zu Events und anderen Neuigkeiten werden morgens ab 06:00 Uhr gesendet. Webhooks werden immer direkt gesendet.
           </Typography>
 
+          {notificationLoad === 'failed' && (
+            <Alert severity="error" sx={{ mb: 3 }} action={<Button color="inherit" size="small" onClick={fetchNotificationPreferences}>Erneut laden</Button>}>
+              Deine Einstellungen konnten nicht geladen werden. Damit nichts überschrieben wird, kannst du sie gerade nicht ändern.
+            </Alert>
+          )}
+
           <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 1fr) auto auto', gap: 1, alignItems: 'center' }}>
             <Typography variant="caption" color="text.secondary">Bereich</Typography>
             <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>E-Mail</Typography>
@@ -1081,8 +1099,8 @@ export default function Profile() {
             ] as Array<[NotificationResource, string]>).map(([resource, label]) => (
               <React.Fragment key={resource}>
                 <Typography>{label}</Typography>
-                <Switch checked={notificationPreferences.resources?.[resource]?.email || false} onChange={() => toggleNotificationChannel(resource, 'email')} slotProps={{ input: { 'aria-label': `${label} per E-Mail` } }} />
-                <Switch checked={notificationPreferences.resources?.[resource]?.webhook || false} onChange={() => toggleNotificationChannel(resource, 'webhook')} slotProps={{ input: { 'aria-label': `${label} per Webhook` } }} />
+                <Switch checked={notificationPreferences.resources?.[resource]?.email || false} disabled={notificationLoad !== 'loaded'} onChange={() => toggleNotificationChannel(resource, 'email')} slotProps={{ input: { 'aria-label': `${label} per E-Mail` } }} />
+                <Switch checked={notificationPreferences.resources?.[resource]?.webhook || false} disabled={notificationLoad !== 'loaded'} onChange={() => toggleNotificationChannel(resource, 'webhook')} slotProps={{ input: { 'aria-label': `${label} per Webhook` } }} />
               </React.Fragment>
             ))}
           </Box>
@@ -1121,7 +1139,7 @@ export default function Profile() {
           )}
 
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mt: 3 }}>
-            <Button variant="contained" onClick={saveNotificationPreferences} disabled={notificationSaving}>
+            <Button variant="contained" onClick={saveNotificationPreferences} disabled={notificationSaving || notificationLoad !== 'loaded'}>
               Einstellungen speichern
             </Button>
             <Button variant="text" onClick={acknowledgeNews}>Neuigkeiten als gelesen markieren</Button>

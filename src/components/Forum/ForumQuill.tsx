@@ -181,6 +181,38 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
     };
   }, [isDragging, commitImageWidth]);
 
+  /**
+   * Uploads images one after the other and inserts them by URL, starting at the given position.
+   * Used by the toolbar button and for dropped or pasted files, so all share the server's limits
+   * and every image that fails is reported.
+   */
+  const uploadImages = useCallback(async (position: number, files: File[]) => {
+    if (files.length > 1) alertsManagerRef.current?.showAlert('info', `${files.length} Bilder werden hochgeladen…`);
+    let index = position;
+    for (const file of files) {
+      try {
+        const formData = new FormData();
+        formData.append('file', await resizeForumPhoto(file), file.name);
+        const res = await api.post<{ url?: string; fullUrl?: string }>('/forum/img/upload', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        const url = res.data?.url;
+        if (!url || !quillRef.current) continue;
+        const editor = quillRef.current.getEditor();
+        // The text may have become shorter during the upload.
+        index = Math.min(index, editor.getLength() - 1);
+        editor.insertEmbed(index, 'image', url, 'user');
+        if (res.data?.fullUrl) editor.formatText(index, 1, 'link', res.data.fullUrl, 'user');
+        index += 1;
+        editor.setSelection(index);
+      } catch (err) {
+        console.error('Image upload failed', err);
+        const reason = getErrorData(err) ? extractErrorMessage(err) : 'Bild konnte nicht hochgeladen werden';
+        alertsManagerRef.current?.showAlert('error', files.length > 1 ? `${file.name}: ${reason}` : reason);
+      }
+    }
+  }, [alertsManagerRef]);
+
   // Custom image handler: upload immediately, insert URL (avoids base64 in content)
   const imageHandler = useCallback(() => {
     const input = document.createElement('input');
@@ -189,34 +221,14 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
 
     // The input is never added to the page: click() opens the file picker without it, and
     // nothing is left behind when the picker is cancelled.
-    input.onchange = async () => {
+    input.onchange = () => {
       const file = input.files?.[0];
-      if (!file) return;
-      try {
-        const formData = new FormData();
-        formData.append('file', await resizeForumPhoto(file), file.name);
-        const res = await api.post<{ url?: string; fullUrl?: string }>('/forum/img/upload', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        const url = res.data?.url;
-        if (url && quillRef.current) {
-          const editor = quillRef.current.getEditor();
-          const range = editor.getSelection(true);
-          editor.insertEmbed(range.index, 'image', url);
-          if (res.data?.fullUrl) editor.formatText(range.index, 1, 'link', res.data.fullUrl);
-          editor.setSelection(range.index + 1);
-        }
-      } catch (err) {
-        console.error('Image upload failed', err);
-        if (alertsManagerRef?.current) {
-          alertsManagerRef.current?.showAlert('error', getErrorData(err)
-            ? extractErrorMessage(err) : 'Bild konnte nicht hochgeladen werden');
-        }
-      }
+      if (!file || !quillRef.current) return;
+      void uploadImages(quillRef.current.getEditor().getSelection(true).index, [file]);
     };
 
     input.click();
-  }, [alertsManagerRef]);
+  }, [uploadImages]);
 
   // Click-to-select images for resize
   useEffect(() => {
@@ -257,6 +269,12 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
   const myModules = useMemo(() => {
     return {
       table: true, // Enables Quill's native table module
+      // Dropped and pasted files. Quill's own handler would embed them in the text as base64. Types the
+      // server cannot read are listed too: it answers with a message, Quill would just ignore them.
+      uploader: {
+        mimetypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp', 'image/avif', 'image/heic', 'image/heif'],
+        handler: (range: { index: number }, files: File[]) => { void uploadImages(range.index, files); },
+      },
       toolbar: {
         container: [
           [{ size: ['huge', 'large', false, 'small'] }],
@@ -272,7 +290,7 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
         },
       },
     };
-  }, [imageHandler]);
+  }, [imageHandler, uploadImages]);
 
   // ReactQuill (re)creates the editor and its toolbar when the modules change.
   useEffect(() => {

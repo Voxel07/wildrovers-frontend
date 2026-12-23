@@ -140,7 +140,8 @@ export default function RegestrationSucessfull() {
                 </Typography>
                 
                 <Typography variant="body1" color="text.secondary" sx={{ mb: 3, lineHeight: 1.6 }}>
-                  Wir haben dir einen 6-stelligen Verifizierungscode an deine E-Mail-Adresse gesendet.
+                  Wir haben dir einen 6-stelligen Verifizierungscode an deine E-Mail-Adresse gesendet. Er ist 5 Minuten gültig.
+                  Einen neuen kannst du beim Einloggen mit deinem Passwort anfordern.
                 </Typography>
                 
                 {errorMsg && (

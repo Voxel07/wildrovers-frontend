@@ -106,7 +106,7 @@ export default function TextEditor() {
             .catch(err => {
               console.error('Failed to create poll', err);
               alertsManagerRef.current?.showAlert('warning',
-                'Der Beitrag ist gespeichert, die Umfrage nicht. Du kannst sie im Beitrag mit „Umfrage hinzufügen“ erneut anlegen.');
+                `Der Beitrag ist gespeichert, die Umfrage nicht: ${extractErrorMessage(err)} Du kannst sie im Beitrag mit „Umfrage hinzufügen“ erneut anlegen.`);
             })
             .finally(() => navigate(target, { replace: true }));
         } else {

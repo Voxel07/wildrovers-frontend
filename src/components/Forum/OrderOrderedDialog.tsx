@@ -1,13 +1,10 @@
 import { useState } from 'react';
 
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Checkbox from '@mui/material/Checkbox';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
-import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
@@ -16,6 +13,7 @@ import { useTheme } from '@mui/material/styles';
 
 import type { CollectiveOrder } from '../../types';
 import { DateField } from '../utils/DateFields';
+import OrderItemChecklist from './OrderItemChecklist';
 import { POLL_LINK_MAX_LENGTH, pollToday, safePollLink } from '../../helper/pollForm';
 import { formatDate } from '../../helper/dateFormat';
 
@@ -61,13 +59,6 @@ export default function OrderOrderedDialog({ order, initialItemIds, busy, onCanc
   // Items someone signed up for, and every item already marked.
   const items = order.items.filter((item) => item.quantity > 0 || item.orderedOn || initialItemIds.includes(item.id));
   const anyMarked = items.some((item) => selected.has(item.id) && item.orderedOn);
-  const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
-
-  const toggle = (id: number) => setSelected((current) => {
-    const next = new Set(current);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
 
   const save = async () => {
     if (selected.size === 0) return onInvalid('Bitte wähle mindestens einen Artikel.');
@@ -108,36 +99,13 @@ export default function OrderOrderedDialog({ order, initialItemIds, busy, onCanc
             />
           </Stack>
 
-          <Box>
-            <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
-              <Typography variant="subtitle2">Artikel</Typography>
-              {items.length > 1 && (
-                <Button size="small" onClick={() => setSelected(allSelected ? new Set() : new Set(items.map((item) => item.id)))}>
-                  {allSelected ? 'Keine' : 'Alle'}
-                </Button>
-              )}
-            </Stack>
-            {items.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">Noch hat niemand etwas bestellt.</Typography>
-            ) : (
-              <Stack>
-                {items.map((item) => (
-                  <FormControlLabel
-                    key={item.id}
-                    control={<Checkbox size="small" checked={selected.has(item.id)} onChange={() => toggle(item.id)} />}
-                    label={
-                      <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                        {item.quantity > 0 ? `${item.quantity}× ` : ''}{item.name}
-                        {item.orderedOn && (
-                          <Box component="span" sx={{ color: 'text.secondary' }}> · bestellt am {formatDate(item.orderedOn)}</Box>
-                        )}
-                      </Typography>
-                    }
-                  />
-                ))}
-              </Stack>
-            )}
-          </Box>
+          <OrderItemChecklist
+            items={items}
+            selected={selected}
+            onChange={setSelected}
+            emptyText="Noch hat niemand etwas bestellt."
+            note={(item) => (item.orderedOn ? ` · bestellt am ${formatDate(item.orderedOn)}` : '')}
+          />
           <Typography variant="caption" color="text.secondary">
             Für bestellte Artikel können Mitglieder ihre Menge nicht mehr ändern.
           </Typography>

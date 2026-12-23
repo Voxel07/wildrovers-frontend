@@ -35,7 +35,14 @@ export interface PackingTemplate {
   name: string;
   category: string | null;
   items: PackingTemplateItem[];
+  /** State of the list; sent back when saving, so that a stale form cannot undo others' changes. */
+  revision?: string;
 }
+
+export type PackingListFields = Omit<PackingTemplate, 'id'> & {
+  /** Confirms that removed items lose the pledges and ticks they have. */
+  discardPledges?: boolean;
+};
 
 export interface PackingCheck {
   quantity: number;
@@ -71,6 +78,7 @@ export interface AttachedPackingList {
   /** Copied from a material set rather than a template. */
   assembly: boolean;
   items: EventPackingItem[];
+  revision?: string;
 }
 
 export interface EventPackingList {

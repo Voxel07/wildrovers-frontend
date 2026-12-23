@@ -3,10 +3,19 @@ import { describe, expect, test } from 'bun:test';
 
 import { isEmptyHtml } from '../src/helper/forumQuote';
 import { breakableSpaces } from '../src/helper/forumHtml';
-import { canManage, hasRequiredRole, isModerator } from '../src/helper/converter';
+import { authorName, canManage, hasRequiredRole, isModerator } from '../src/helper/converter';
 import { votingReducer, fromServerVote } from '../src/components/Forum/voteState';
 import { categoryReducer } from '../src/components/Forum/categoryState';
 import type { ForumCategory, ForumTopic } from '../src/types';
+
+describe('authorName', () => {
+  test('content of deleted accounts gets a neutral name', () => {
+    expect(authorName('Max')).toBe('Max');
+    for (const missing of ['deleted', '', null, undefined]) {
+      expect(authorName(missing)).toBe('Gelöschtes Mitglied');
+    }
+  });
+});
 
 describe('isEmptyHtml', () => {
   test('empty editor states count as empty', () => {

@@ -7,8 +7,10 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import LinkIcon from '@mui/icons-material/Link';
 import { packingMatches, packingPrice, packingTotal } from '../../helper/packing';
-import type { InventoryFields, InventoryItem, MaterialSetGroup, PackingTemplate, PackingTemplateItem } from '../../helper/packing';
+import type { InventoryFields, InventoryItem, MaterialSetGroup, PackingListFields, PackingTemplate, PackingTemplateItem } from '../../helper/packing';
 import { DateField } from '../../components/utils/DateFields';
+import ConfirmDialog from '../../components/utils/ConfirmDialog';
+import { extractErrorMessage, getErrorData } from '../../helper/api';
 
 const quantityInput = { min: 1, max: 9999, step: 1 };
 const priceInput = { min: 0, max: 9999999999.999999, step: 0.000001 };
@@ -90,6 +92,9 @@ function newTemplateRow(key: number): TemplateRow {
   };
 }
 
+/** The backend asks for a confirmation because removed items have pledges or ticks. */
+export const losesPledges = (err: unknown) => getErrorData<{ code?: string }>(err)?.code === 'PLEDGES_LOST';
+
 export function TemplateForm({
   template, inventory, assemblies, busy, onClose, onSave, assembly = false, title, nameLabel, notice, initialName = '',
 }: FormActions & {
@@ -97,7 +102,8 @@ export function TemplateForm({
   inventory: InventoryItem[];
   assemblies?: PackingTemplate[];
   assembly?: boolean;
-  onSave: (fields: Omit<PackingTemplate, 'id'>) => void;
+  /** Rejects with the request error; errors other than lost pledges are shown by the page. */
+  onSave: (fields: PackingListFields) => Promise<void>;
   /** Defaults to the template wording; the event packing page edits an attached list with it. */
   title?: string;
   nameLabel?: string;
@@ -111,6 +117,8 @@ export function TemplateForm({
   const [query, setQuery] = useState('');
   const [details, setDetails] = useState<number | null>(null);
   const [selectedSet, setSelectedSet] = useState<PackingTemplate | null>(null);
+  // Question of the backend: removed items have pledges, perhaps newer than this form.
+  const [pledgesLost, setPledgesLost] = useState<string | null>(null);
   const compact = useMediaQuery(useTheme().breakpoints.down('md'));
   const stock = new Map(inventory.map(item => [item.id, item]));
   const sections: { materialSet?: MaterialSetGroup; items: TemplateRow[] }[] = [];
@@ -142,11 +150,16 @@ export function TemplateForm({
   const update = (key: number, changes: Partial<PackingTemplateItem>) =>
     setRows(items => items.map(item => item.key === key ? { ...item, ...changes } : item));
 
+  const save = (discardPledges: boolean) => {
+    onSave({ name, category, revision: template?.revision, discardPledges, items: rows.map(({ id, name, quantity, shared, inventoryId, category, materialSet }) => ({
+      id, name, quantity, shared, inventoryId, category, materialSet,
+    })) }).catch(err => {
+      if (losesPledges(err)) setPledgesLost(extractErrorMessage(err));
+    });
+  };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onSave({ name, category, items: rows.map(({ id, name, quantity, shared, inventoryId, category, materialSet }) => ({
-      id, name, quantity, shared, inventoryId, category, materialSet,
-    })) });
+    save(false);
   };
 
   const insertSet = () => {
@@ -315,6 +328,14 @@ export function TemplateForm({
           <Button type="submit" variant="contained" disabled={busy || !rows.length || rows.some(item => !item.name.trim())}>Speichern</Button>
         </DialogActions>
       </Box>
+      <ConfirmDialog
+        open={pledgesLost !== null}
+        title="Zusagen verwerfen?"
+        message={pledgesLost}
+        confirmLabel="Trotzdem speichern"
+        onConfirm={() => { setPledgesLost(null); save(true); }}
+        onCancel={() => setPledgesLost(null)}
+      />
     </Dialog>
   );
 }

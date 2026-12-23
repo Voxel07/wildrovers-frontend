@@ -16,7 +16,7 @@ import Button from '@mui/material/Button';
 
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 import { reportError } from '../../helper/telemetry';
-import { convertTimestamp } from '../../helper/converter';
+import { authorName, convertTimestamp } from '../../helper/converter';
 import useAuth from '../../context/useAuth';
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
 import ForumSearchField from '../../components/Forum/ForumSearchField';
@@ -146,8 +146,8 @@ export default function ForumSearch() {
                       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
                         <Typography variant="caption" color="text.secondary">
                           {hit.postMatches
-                            ? `von ${hit.creator}, ${convertTimestamp(hit.creationDate)}`
-                            : `Antwort von ${hit.answerCreator}, ${convertTimestamp(hit.matchedAt)}`}
+                            ? `von ${authorName(hit.creator)}, ${convertTimestamp(hit.creationDate)}`
+                            : `Antwort von ${authorName(hit.answerCreator)}, ${convertTimestamp(hit.matchedAt)}`}
                         </Typography>
                         {hit.postMatches && hit.matchingAnswers > 0 && (
                           <Chip size="small" variant="outlined"

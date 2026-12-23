@@ -105,6 +105,24 @@ interface UserPage {
   attendedEventTitles: Record<number, string[]>;
 }
 
+/** What the status dialog edits. */
+interface UserStatus {
+  isActive: boolean;
+  isBlocked: boolean;
+  hasPaidCurrentYear: boolean;
+  canCreateCategory: boolean;
+}
+
+/** Fields of POST /user; the ones left out keep their value. */
+type UserChanges = Partial<UserStatus> & { role?: string };
+
+const statusOf = (user: User): UserStatus => ({
+  isActive: user.isActive ?? user.active ?? true,
+  isBlocked: !!user.isBlocked,
+  hasPaidCurrentYear: !!user.hasPaidCurrentYear,
+  canCreateCategory: !!user.canCreateCategory,
+});
+
 export default function UserManagement() {
   const { auth } = useAuth();
   const navigate = useNavigate();
@@ -118,6 +136,8 @@ export default function UserManagement() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [totalUsers, setTotalUsers] = useState(0);
+  // Roles picked but not saved yet, by user id.
+  const [roleDrafts, setRoleDrafts] = useState<Record<number, string>>({});
   const [attendedEventTitles, setAttendedEventTitles] = useState<Record<number, string[]>>({});
   const [showForumActivity, setShowForumActivity] = useState(false);
   const [activityRevision, setActivityRevision] = useState(0);
@@ -136,9 +156,10 @@ export default function UserManagement() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
   const [deleteAccount, setDeleteAccount] = useState(true);
-  const [deleteEvents, setDeleteEvents] = useState(true);
-  const [deleteForumPosts, setDeleteForumPosts] = useState(true);
-  const [deleteGallery, setDeleteGallery] = useState(true);
+  // Content belongs to the club as well: it stays without its author unless ticked.
+  const [deleteEvents, setDeleteEvents] = useState(false);
+  const [deleteForumPosts, setDeleteForumPosts] = useState(false);
+  const [deleteGallery, setDeleteGallery] = useState(false);
   const [hardDelete, setHardDelete] = useState(false);
 
   const isAuthorized = auth.isAuthenticated && (auth.roles === 'Admin' || auth.roles === 'Vorstand');
@@ -156,6 +177,7 @@ export default function UserManagement() {
       .then(({ data }) => {
         if (requestId !== userRequestId.current) return;
         setUsers(data.items);
+        setRoleDrafts({});
         setLoadedAt(Date.now());
         setAttendedEventTitles(data.attendedEventTitles);
         setTotalUsers(data.total);
@@ -194,33 +216,29 @@ export default function UserManagement() {
 
   useEffect(() => {
     if (isAuthorized) fetchUsers();
+    // A request counter, not a DOM node: the latest value is the one to raise.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     return () => { userRequestId.current++; };
   }, [fetchUsers, isAuthorized, listRevision]);
 
   const handleRoleChange = (userId: number, newRole: string) => {
-    setUsers(prev => prev.map(u => u.id === userId ? { ...u, role: newRole } : u));
+    setRoleDrafts(prev => ({ ...prev, [userId]: newRole }));
   };
 
-  /** Saves the user; resolves to true on success. */
-  const handleSaveUser = (user: User): Promise<boolean> => {
+  /**
+   * Saves only the given fields; the server keeps all others, so an outdated list never undoes a
+   * payment or a block set elsewhere. Resolves to true on success.
+   */
+  const handleSaveUser = (user: User, changes: UserChanges): Promise<boolean> => {
     setSavingId(user.id);
-    const activeVal = user.isActive !== undefined ? user.isActive : user.active;
-    const payload = {
-      id: user.id,
-      userName: user.userName,
-      email: user.email,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      role: user.role,
-      isActive: activeVal,
-      active: activeVal,
-      isBlocked: !!user.isBlocked,
-      hasPaidCurrentYear: user.hasPaidCurrentYear,
-      canCreateCategory: !!user.canCreateCategory
-    };
 
-    return api.post('/user', payload)
+    return api.post('/user', { id: user.id, ...changes })
       .then(() => {
+        setUsers(prev => prev.map(u => u.id === user.id
+          ? { ...u, ...changes, ...(changes.isActive !== undefined && { active: changes.isActive }) } : u));
+        if (changes.role !== undefined) {
+          setRoleDrafts(({ [user.id]: _saved, ...others }) => others);
+        }
         alertsManagerRef.current?.showAlert('success', `Benutzer ${user.userName} erfolgreich aktualisiert.`);
         return true;
       })
@@ -237,33 +255,36 @@ export default function UserManagement() {
   };
 
   /** Status dialog: Aktiv, Gesperrt, Beitrag bezahlt and Kategorie & Thema of one user. */
-  const [statusDraft, setStatusDraft] = useState<User | null>(null);
+  const [statusDraft, setStatusDraft] = useState<(UserStatus & { user: User }) | null>(null);
 
   const handleStatusSave = async () => {
     if (!statusDraft) return;
-    const draft = statusDraft;
-    setUsers(prev => prev.map(u => u.id === draft.id ? draft : u));
-    if (await handleSaveUser(draft)) setStatusDraft(null);
+    const { user, ...values } = statusDraft;
+    const before = statusOf(user);
+    const changes = Object.fromEntries(
+      Object.entries(values).filter(([key, value]) => value !== before[key as keyof UserStatus]),
+    ) as UserChanges;
+    if (Object.keys(changes).length === 0 || await handleSaveUser(user, changes)) setStatusDraft(null);
+  };
+
+  const resetDeleteOptions = () => {
+    setDeleteAccount(true);
+    setDeleteEvents(false);
+    setDeleteForumPosts(false);
+    setDeleteGallery(false);
+    setHardDelete(false);
   };
 
   const handleDeleteClick = (user: User) => {
     setUserToDelete(user);
-    setDeleteAccount(true);
-    setDeleteEvents(true);
-    setDeleteForumPosts(true);
-    setDeleteGallery(true);
-    setHardDelete(false);
+    resetDeleteOptions();
     setConfirmOpen(true);
   };
 
   const handleDeleteCancel = () => {
     setConfirmOpen(false);
     setUserToDelete(null);
-    setDeleteAccount(true);
-    setDeleteEvents(true);
-    setDeleteForumPosts(true);
-    setDeleteGallery(true);
-    setHardDelete(false);
+    resetDeleteOptions();
   };
 
   const handleDeleteConfirm = () => {
@@ -332,13 +353,15 @@ export default function UserManagement() {
   /** The editable controls of one user, shared by the table rows and the phone cards. */
   const controlsFor = (user: User) => {
     const lockedAdmin = isVorstand && user.role === 'Admin';
-    const active = user.isActive !== undefined ? user.isActive : (user.active !== undefined ? user.active : true);
+    const active = statusOf(user).isActive;
+    const role = roleDrafts[user.id] ?? user.role ?? 'Besucher';
+    const roleChanged = role !== (user.role ?? 'Besucher');
     return {
       role: (
         <Tooltip title={user.oidcLinked ? 'Rolle wird über Authentik-Gruppen verwaltet' : ''}>
           <span>
             <Select
-              value={user.role || 'Besucher'}
+              value={role}
               onChange={(e) => handleRoleChange(user.id, e.target.value)}
               size="small"
               sx={{ minWidth: 140 }}
@@ -354,7 +377,8 @@ export default function UserManagement() {
               <MenuItem value="Frischling">Frischling</MenuItem>
               <MenuItem value="Mitglied">Mitglied</MenuItem>
               <MenuItem value="Vorstand">Vorstand</MenuItem>
-              <MenuItem value="Admin">Admin</MenuItem>
+              {/* Vorstand cannot appoint Admins; an Admin's own (locked) row still shows the role. */}
+              {(!isVorstand || lockedAdmin) && <MenuItem value="Admin">Admin</MenuItem>}
             </Select>
           </span>
         </Tooltip>
@@ -366,7 +390,7 @@ export default function UserManagement() {
             color={user.isBlocked ? 'error' : active ? 'inherit' : 'warning'}
             size="small"
             startIcon={<TuneIcon />}
-            onClick={() => setStatusDraft({ ...user, isActive: active, active })}
+            onClick={() => setStatusDraft({ user, ...statusOf(user) })}
             aria-label={`Status von ${user.userName} ändern`}
             sx={{ whiteSpace: 'nowrap', borderColor: 'rgba(255,255,255,0.2)', textTransform: 'none' }}
           >
@@ -395,8 +419,8 @@ export default function UserManagement() {
               color="primary"
               size="small"
               aria-label={`${user.userName} speichern`}
-              onClick={() => handleSaveUser(user)}
-              disabled={savingId !== null || deletingId === user.id || lockedAdmin}
+              onClick={() => handleSaveUser(user, { role })}
+              disabled={!roleChanged || savingId !== null || deletingId === user.id || lockedAdmin}
             >
               {savingId === user.id ? <CircularProgress size={18} color="inherit" /> : <SaveIcon fontSize="small" />}
             </IconButton>
@@ -408,8 +432,8 @@ export default function UserManagement() {
           color="primary"
           size="small"
           startIcon={savingId === user.id ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
-          onClick={() => handleSaveUser(user)}
-          disabled={savingId !== null || deletingId === user.id || lockedAdmin}
+          onClick={() => handleSaveUser(user, { role })}
+          disabled={!roleChanged || savingId !== null || deletingId === user.id || lockedAdmin}
         >
           Speichern
         </Button>
@@ -678,8 +702,9 @@ export default function UserManagement() {
         slotProps={{ paper: { sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 2 } } }}
       >
         {statusDraft && (() => {
-          const locked = isVorstand && statusDraft.role === 'Admin';
-          const update = (fields: Partial<User>) => setStatusDraft(prev => prev && { ...prev, ...fields });
+          const { role, userName, id } = statusDraft.user;
+          const locked = isVorstand && role === 'Admin';
+          const update = (fields: Partial<UserStatus>) => setStatusDraft(prev => prev && { ...prev, ...fields });
           const row = (label: string, hint: string | null, control: ReactNode) => (
             <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between', py: 0.5 }}>
               <Box>
@@ -691,13 +716,13 @@ export default function UserManagement() {
           );
           return (
             <>
-              <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>Status von {statusDraft.userName}</DialogTitle>
+              <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>Status von {userName}</DialogTitle>
               <DialogContent dividers>
                 <Stack divider={<Divider flexItem sx={{ borderColor: 'rgba(255,255,255,0.06)' }} />}>
                   {row('Aktiv', 'Inaktive Konten können sich nicht anmelden.', (
                     <Switch
-                      checked={!!statusDraft.isActive}
-                      onChange={(e) => update({ isActive: e.target.checked, active: e.target.checked })}
+                      checked={statusDraft.isActive}
+                      onChange={(e) => update({ isActive: e.target.checked })}
                       color="success"
                       disabled={locked}
                       slotProps={{ input: { 'aria-label': 'Aktiv' } }}
@@ -705,7 +730,7 @@ export default function UserManagement() {
                   ))}
                   {row('Gesperrt', null, (
                     <Switch
-                      checked={!!statusDraft.isBlocked}
+                      checked={statusDraft.isBlocked}
                       onChange={(e) => update({ isBlocked: e.target.checked })}
                       color="error"
                       disabled={locked}
@@ -714,18 +739,18 @@ export default function UserManagement() {
                   ))}
                   {row(`Beitrag ${new Date().getFullYear()} bezahlt`, null, (
                     <Switch
-                      checked={!!statusDraft.hasPaidCurrentYear}
+                      checked={statusDraft.hasPaidCurrentYear}
                       onChange={(e) => update({ hasPaidCurrentYear: e.target.checked })}
                       color="primary"
                       disabled={locked}
                       slotProps={{ input: { 'aria-label': 'Beitrag bezahlt' } }}
                     />
                   ))}
-                  {row('Kategorie & Thema anlegen', statusDraft.role === 'Besucher' ? 'Nur für Besucher einstellbar.' : 'Ab Frischling immer erlaubt.', (
+                  {row('Kategorie & Thema anlegen', role === 'Besucher' ? 'Nur für Besucher einstellbar.' : 'Ab Frischling immer erlaubt.', (
                     <Switch
-                      checked={statusDraft.role === 'Besucher' ? !!statusDraft.canCreateCategory : true}
+                      checked={role === 'Besucher' ? statusDraft.canCreateCategory : true}
                       onChange={(e) => update({ canCreateCategory: e.target.checked })}
-                      disabled={locked || statusDraft.role !== 'Besucher'}
+                      disabled={locked || role !== 'Besucher'}
                       color="warning"
                       slotProps={{ input: { 'aria-label': 'Darf Kategorie und Thema anlegen' } }}
                     />
@@ -736,7 +761,7 @@ export default function UserManagement() {
                 <Button onClick={() => setStatusDraft(null)} color="inherit">Abbrechen</Button>
                 <Button
                   variant="contained"
-                  startIcon={savingId === statusDraft.id ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
+                  startIcon={savingId === id ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
                   onClick={handleStatusSave}
                   disabled={locked || savingId !== null}
                 >
@@ -836,7 +861,7 @@ export default function UserManagement() {
                     Veranstaltungen & Anmeldungen löschen
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Löscht alle vom Benutzer erstellten Events sowie seine Event-Teilnahmen.
+                    Löscht alle vom Benutzer erstellten Events mit den Anmeldungen aller Teilnehmer und dem zugehörigen Forumsbeitrag. Kommende Events werden abgesagt. Ohne Haken bleiben sie ohne Ersteller erhalten.
                   </Typography>
                 </Box>
               }
@@ -857,7 +882,7 @@ export default function UserManagement() {
                     Forumsbeiträge löschen
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Löscht Posts, Antworten und leere Themen. Beiträge mit Antworten anderer Benutzer werden beibehalten (Autor anonymisiert).
+                    Löscht Posts, Antworten und leere Themen. Was andere noch nutzen, bleibt ohne Autor erhalten: Beiträge mit Antworten, Stimmen oder Bestellungen anderer, Beitragslisten und Beiträge zu Events. Ohne Haken bleibt alles ohne Autor erhalten.
                   </Typography>
                 </Box>
               }
@@ -878,7 +903,7 @@ export default function UserManagement() {
                     Galerieeinträge löschen
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Löscht alle vom Benutzer erstellten Galerieeinträge.
+                    Löscht alle vom Benutzer erstellten Galerieeinträge. Ohne Haken bleiben sie erhalten.
                   </Typography>
                 </Box>
               }

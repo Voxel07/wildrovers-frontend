@@ -8,12 +8,12 @@ interface BackButtonProps extends ButtonProps {
   fallbackPath?: string;
 }
 
-export default function BackButton({ fallbackPath = '/Forum', children = 'Zurück', ...props }: BackButtonProps) {
+export default function BackButton({ fallbackPath = '/Forum', children = 'Zurück', onClick, ...props }: BackButtonProps) {
   const navigate = useNavigate();
 
   const handleBack = useCallback((e: MouseEvent<HTMLButtonElement>) => {
-    if (props.onClick) {
-      props.onClick(e);
+    if (onClick) {
+      onClick(e);
       if (e.defaultPrevented) return;
     }
     if (window.history.state && window.history.state.idx > 0) {
@@ -21,7 +21,7 @@ export default function BackButton({ fallbackPath = '/Forum', children = 'Zurüc
     } else {
       navigate(fallbackPath);
     }
-  }, [navigate, fallbackPath, props.onClick]);
+  }, [navigate, fallbackPath, onClick]);
 
   return (
     <Button

@@ -23,6 +23,7 @@ import InputAdornment from '@mui/material/InputAdornment';
 
 import api, { extractErrorMessage } from '../../helper/api';
 import { AlertsContext } from '../utils/AlertsManager';
+import ConfirmDialog from '../utils/ConfirmDialog';
 import { DateField } from '../utils/DateFields';
 import type { TeamRulesContent, TeamRulesVersion } from '../../types';
 import {
@@ -36,6 +37,8 @@ interface RulesEditorProps {
   base: TeamRulesContent;
   /** When given, this published version is corrected in place instead of adding a new one. */
   editing?: TeamRulesVersion;
+  /** State of the rules this text was loaded with; the backend refuses the save if they changed since. */
+  basedOn: Pick<TeamRulesVersion, 'versionNumber' | 'updatedAt'>;
   onClose: () => void;
   onPublished: (version: TeamRulesVersion) => void;
 }
@@ -67,7 +70,7 @@ function move<T>(list: T[], index: number, delta: number): T[] {
  * Writes a new version of the team rules (Vorstand/Admin), which then becomes the current one, or
  * with {@code editing} corrects a published version in place (same number, the edit is recorded).
  */
-export default function RulesEditor({ open, base, editing, onClose, onPublished }: RulesEditorProps) {
+export default function RulesEditor({ open, base, editing, basedOn, onClose, onPublished }: RulesEditorProps) {
   const alertsManagerRef = use(AlertsContext);
   const [label, setLabel] = useState(editing?.label ?? '');
   const [changeNote, setChangeNote] = useState(editing?.changeNote ?? '');
@@ -84,6 +87,15 @@ export default function RulesEditor({ open, base, editing, onClose, onPublished 
   const bylawNumbers = sectionNumbers(bylawLevels);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const formState = JSON.stringify([label, changeNote, effectiveFrom, general, bylaws]);
+  const [initialState] = useState(formState);
+
+  const requestClose = () => {
+    if (saving) return;
+    if (formState === initialState) onClose();
+    else setConfirmDiscard(true);
+  };
 
   const updateGeneral = (key: number, changes: Partial<GeneralRow>) =>
     setGeneral(rows => rows.map(r => (r.key === key ? { ...r, ...changes } : r)));
@@ -101,6 +113,7 @@ export default function RulesEditor({ open, base, editing, onClose, onPublished 
       label: label.trim(),
       changeNote: changeNote.trim() || null,
       effectiveFrom: effectiveFrom || null,
+      basedOn: { versionNumber: basedOn.versionNumber, updatedAt: basedOn.updatedAt ?? null },
       content: {
         general: general.map(r => ({ title: r.title.trim(), text: r.text.trim() })),
         bylaws: bylaws.map(b => ({
@@ -136,7 +149,7 @@ export default function RulesEditor({ open, base, editing, onClose, onPublished 
   );
 
   return (
-    <Dialog open={open} onClose={saving ? undefined : onClose} fullWidth maxWidth="md" scroll="paper">
+    <Dialog open={open} onClose={requestClose} fullWidth maxWidth="md" scroll="paper">
       <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>
         {editing ? `Version ${editing.versionNumber} bearbeiten` : 'Neue Version des Regelwerks'}
       </DialogTitle>
@@ -251,13 +264,21 @@ export default function RulesEditor({ open, base, editing, onClose, onPublished 
         {error && <Alert severity="error" sx={{ mt: 3 }}>{error}</Alert>}
       </DialogContent>
       <DialogActions sx={{ p: 2 }}>
-        <Button onClick={onClose} color="inherit" disabled={saving}>Abbrechen</Button>
+        <Button onClick={requestClose} color="inherit" disabled={saving}>Abbrechen</Button>
         <Button onClick={handlePublish} variant="contained" disabled={saving}>
           {editing
             ? (saving ? 'Wird gespeichert…' : 'Änderungen speichern')
             : (saving ? 'Wird veröffentlicht…' : 'Version veröffentlichen')}
         </Button>
       </DialogActions>
+      <ConfirmDialog
+        open={confirmDiscard}
+        title="Änderungen verwerfen?"
+        message="Dein Text ist noch nicht gespeichert und geht verloren."
+        confirmLabel="Verwerfen"
+        onConfirm={onClose}
+        onCancel={() => setConfirmDiscard(false)}
+      />
     </Dialog>
   );
 }

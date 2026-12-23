@@ -3,7 +3,7 @@ import { AlertsContext } from '../../components/utils/AlertsManager';
 import { DateField } from '../../components/utils/DateFields';
 import useAuth from '../../context/useAuth';
 import api, { extractErrorMessage } from '../../helper/api';
-import { isModerator } from '../../helper/converter';
+import { authorName, isModerator } from '../../helper/converter';
 import type { GalleryEntry } from '../../types';
 
 // Material UI
@@ -158,6 +158,8 @@ export default function Gallery() {
         setSelectedYear(years[0]);
       }
     }
+    // Only when the albums change: the year buttons offer nothing but years with albums.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dbAlbums]);
 
   const fetchAlbums = () => {
@@ -243,7 +245,7 @@ export default function Gallery() {
       if (albumUrl.protocol !== 'https:' || albumUrl.username || albumUrl.password || albumUrl.port) {
         throw new Error('HTTPS required');
       }
-    } catch (e) {
+    } catch {
       dispatchModal({ type: 'SET_FORM_ERROR', payload: 'Bitte eine gültige HTTPS-URL angeben.' });
       return;
     }
@@ -434,7 +436,7 @@ export default function Gallery() {
                             </Stack>
                             <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: 'text.secondary' }}>
                               <PersonIcon sx={{ fontSize: '1rem' }} />
-                              <Typography variant="body2">{album.creatorName || 'Unbekannt'}</Typography>
+                              <Typography variant="body2">{authorName(album.creatorName)}</Typography>
                             </Stack>
                           </Stack>
                         </CardContent>

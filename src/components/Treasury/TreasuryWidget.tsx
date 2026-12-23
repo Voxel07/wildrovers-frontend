@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, use, useCallback, type KeyboardEvent } from 'react';
+import { useState, useEffect, useMemo, use, useCallback } from 'react';
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 
 // Mui
@@ -28,7 +28,6 @@ import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import AddCircleOutlineOutlinedIcon from '@mui/icons-material/AddCircleOutlineOutlined';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
@@ -43,6 +42,7 @@ import ConfirmDialog from '../utils/ConfirmDialog';
 import { DateField } from '../utils/DateFields';
 import { ReceiptChip, ReceiptPicker, ReceiptsDialog, uploadReceipts, type Receipt } from './Receipts';
 import { formatDateTime } from '../../helper/dateFormat';
+import { selectedMember, type Member } from '../../helper/treasuryForm';
 
 type Direction = 'IN' | 'OUT' | 'TRANSFER';
 type Account = 'BANK' | 'PAYPAL';
@@ -88,12 +88,6 @@ interface Ledger {
   entries: TreasuryEntry[];
 }
 
-interface Member {
-  id: number;
-  userName: string;
-  role: string;
-}
-
 const ACCOUNTS: Account[] = ['BANK', 'PAYPAL'];
 const ACCOUNT_LABELS: Record<Account, string> = {
   BANK: 'Bankkonto',
@@ -121,7 +115,6 @@ const DEFAULT_CATEGORY: Record<Direction, Category> = { IN: 'MEMBER_FEE', OUT: '
 /** Roles that may see the cash box (the backend checks the same). */
 const TEAM_ROLES = ['Frischling', 'Mitglied', 'Vorstand', 'Admin'];
 const PAGE = 10;
-const OPEN_KEY = 'wr-treasury-open';
 const ACCOUNT_KEY = 'wr-treasury-account';
 
 const euro = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
@@ -153,21 +146,13 @@ function lastAccount(): Account {
   return localStorage.getItem(ACCOUNT_KEY) === 'PAYPAL' ? 'PAYPAL' : 'BANK';
 }
 
-interface TreasuryWidgetProps {
-  /**
-   * Shown as the content of the Teamkasse topic: always expanded, and tells visitors and
-   * guests that it is for the team. Otherwise it is a collapsible card that renders nothing
-   * for them.
-   */
-  standalone?: boolean;
-}
-
 /**
  * Team cash on the bank account and PayPal: balance per account and in total, income and
  * spending per year, and the bookings with who paid or received the money and who entered it.
- * Vorstand and Admin can add, edit and delete bookings.
+ * Vorstand and Admin can add, edit and delete bookings. It is the content of the Teamkasse topic
+ * and tells visitors and guests that it is for the team.
  */
-const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
+const TreasuryWidget = () => {
   const { auth, ready } = useAuth();
   const alerts = use(AlertsContext);
   const isTeam = auth.isAuthenticated && TEAM_ROLES.includes(auth.roles ?? '');
@@ -175,8 +160,6 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
-  const [storedOpen, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === '1');
-  const open = standalone || storedOpen;
   const [year, setYear] = useState<string>(String(new Date().getFullYear()));
   const [accountFilter, setAccountFilter] = useState<Account | 'all'>('all');
   const [showAll, setShowAll] = useState(false);
@@ -206,17 +189,9 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
 
   // Opening the Teamkasse topic marks its bookings as seen (the forum shows it as read again).
   useEffect(() => {
-    if (!standalone || !ready || !isTeam) return;
+    if (!ready || !isTeam) return;
     api.post('/treasury/seen').catch(() => { /* only the read marker; nothing to show */ });
-  }, [standalone, ready, isTeam, auth.userId]);
-
-  const toggleOpen = () => {
-    if (standalone) return;
-    setOpen((prev) => {
-      localStorage.setItem(OPEN_KEY, prev ? '0' : '1');
-      return !prev;
-    });
-  };
+  }, [ready, isTeam, auth.userId]);
 
   const years = useMemo(() => {
     const set = new Set<string>([String(new Date().getFullYear())]);
@@ -263,11 +238,11 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
   };
 
   if (!isTeam || hidden) {
-    return standalone ? (
+    return (
       <Alert severity="info">
         Die Teamkasse ist nur für Teammitglieder sichtbar{auth.isAuthenticated ? '' : ' – bitte melde dich an'}.
       </Alert>
-    ) : null;
+    );
   }
 
   const balanceOf = (account: Account) => cents(ledger?.accounts?.find((a) => a.account === account)?.balance ?? 0);
@@ -275,19 +250,10 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
   const balanceColor = (value: number) => (value < 0 ? 'error.main' : 'secondary.main');
 
   return (
-    <Card sx={standalone ? { boxShadow: 'none', bgcolor: 'transparent' } : { mb: 3, border: '1px solid rgba(255, 255, 255, 0.08)' }}>
+    <Card sx={{ boxShadow: 'none', bgcolor: 'transparent' }}>
       <CardContent sx={{ pb: '16px !important' }}>
         {/* Header: always visible, shows the balances */}
-        <Box
-          {...(standalone ? {} : {
-            onClick: toggleOpen,
-            role: 'button',
-            'aria-expanded': open,
-            tabIndex: 0,
-            onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleOpen(); } },
-          })}
-          sx={{ display: 'flex', alignItems: 'center', columnGap: 3, rowGap: 1, cursor: standalone ? 'default' : 'pointer', flexWrap: 'wrap' }}
-        >
+        <Box sx={{ display: 'flex', alignItems: 'center', columnGap: 3, rowGap: 1, flexWrap: 'wrap' }}>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexGrow: 1 }}>
             <AccountBalanceWalletIcon color="primary" />
             <Typography variant="h6">Teamkasse</Typography>
@@ -319,9 +285,6 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
           ) : !error ? (
             <Skeleton width={220} height={40} />
           ) : null}
-          {!standalone && (
-            <ExpandMoreIcon sx={{ transition: 'transform 0.2s', transform: open ? 'rotate(180deg)' : 'none' }} />
-          )}
         </Box>
 
         {error && (
@@ -334,7 +297,7 @@ const TreasuryWidget = ({ standalone = false }: TreasuryWidgetProps) => {
           </Alert>
         )}
 
-        <Collapse in={open && !!ledger} unmountOnExit>
+        <Collapse in={!!ledger} unmountOnExit>
           {ledger && (
             <Box sx={{ mt: 2 }}>
               <Divider sx={{ mb: 2 }} />
@@ -658,8 +621,10 @@ const EntryDialog = ({ entry, onClose, onSaved, recorder, shops }: EntryDialogPr
   };
 
   const parsedAmount = parseAmount(amount);
-  // A member picked from the list, or the text typed into the field.
-  const partyName = !directPayment && typeof party === 'object' && party ? party.userName : partyText.trim();
+  // The field keeps the picked member while other text is typed over it, so the member counts only
+  // as long as the text is still their name.
+  const partyMember = !transfer && !directPayment ? selectedMember(party, partyText) : null;
+  const partyName = partyMember ? partyMember.userName : partyText.trim();
   const accountLabel = transfer ? 'Von Konto' : direction === 'IN' ? 'Auf welches Konto?' : 'Von welchem Konto?';
   const partyLabel = direction === 'IN' ? 'Von wem kam das Geld?' : 'Wer hat das Geld bekommen?';
 
@@ -685,7 +650,7 @@ const EntryDialog = ({ entry, onClose, onSaved, recorder, shops }: EntryDialogPr
         date,
         category,
         description: description.trim(),
-        partyUserId: !transfer && !directPayment && typeof party === 'object' && party ? party.id : null,
+        partyUserId: partyMember ? partyMember.id : null,
         partyName: transfer ? null : partyName,
         directPayment,
         feeYear: memberFee ? Number(feeYear) : null,
@@ -893,9 +858,9 @@ const EntryDialog = ({ entry, onClose, onSaved, recorder, shops }: EntryDialogPr
           )}
 
           {memberFee && (
-            <Alert severity={typeof party === 'object' && party ? 'success' : 'info'} variant="outlined">
-              {typeof party === 'object' && party
-                ? `Der Mitgliedsbeitrag ${feeYearValid ? feeYear : ''} wird bei ${party.userName} als bezahlt markiert.`
+            <Alert severity={partyMember ? 'success' : 'info'} variant="outlined">
+              {partyMember
+                ? `Der Mitgliedsbeitrag ${feeYearValid ? feeYear : ''} wird bei ${partyMember.userName} als bezahlt markiert.`
                 : 'Wähle das Mitglied aus der Liste, damit sein Beitrag als bezahlt markiert wird.'}
             </Alert>
           )}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, use } from 'react';
-import api, { extractErrorMessage } from '../../helper/api';
+import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 import type { CollectiveOrder, OrderItem } from '../../types';
 
 // Mui
@@ -45,6 +45,8 @@ import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import PlaylistAddIcon from '@mui/icons-material/PlaylistAdd';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
+import Inventory2Icon from '@mui/icons-material/Inventory2';
+import HandshakeIcon from '@mui/icons-material/Handshake';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 
@@ -52,12 +54,15 @@ import { useTheme } from '@mui/material/styles';
 import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../utils/AlertsManager';
 import ConfirmDialog from '../utils/ConfirmDialog';
+import useDiscardGuard from '../../hooks/useDiscardGuard';
 import OrderItemsEditor from './OrderItemsEditor';
 import OrderAddItemsDialog from './OrderAddItemsDialog';
+import OrderDeliveredDialog, { type DeliveredChange } from './OrderDeliveredDialog';
 import OrderOrderedDialog, { type OrderedChange } from './OrderOrderedDialog';
 import { safePollLink } from '../../helper/pollForm';
 import {
-  formatCents, formatPrice, groupOrderItems, type ItemGroup, MAX_ORDER_ITEMS, MAX_ORDER_QUANTITY, memberSummaries, orderFromServer, orderTotals,
+  formatCents, formatPrice, groupOrderItems, handoutStatus, type ItemGroup, MAX_ORDER_ITEMS, MAX_ORDER_QUANTITY, memberSummaries, orderFromServer, orderTotals,
+  resetsPayments, seenEntries,
   shoppingListText, toOrderPayload, validateOrder, type PaymentStatus,
 } from '../../helper/orderForm';
 import { formatDate } from '../../helper/dateFormat';
@@ -93,8 +98,9 @@ interface OrderWidgetProps {
 /**
  * A collective order in a forum post: members put themselves down for items with a quantity;
  * "Zu bestellen" sums up what to order, "Zahlungen" shows who owes what. The organizer edits the
- * order, closes it, enters orders for others, marks payments and marks items as ordered at the
- * shop (with the day and an optional tracking link).
+ * order, closes it, enters orders for others, marks payments, marks items as ordered at the shop
+ * (with the day and an optional tracking link) and as delivered, and hands them out per member.
+ * Members confirm delivered items themselves.
  */
 export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetProps) {
   const { auth } = useAuth();
@@ -110,12 +116,19 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
   const [addItemsOpen, setAddItemsOpen] = useState(false);
   /** Items ticked in the "Als bestellt markieren" dialog; null while it is closed. */
   const [orderedDialogIds, setOrderedDialogIds] = useState<number[] | null>(null);
+  /** Items ticked in the "Als geliefert markieren" dialog; null while it is closed. */
+  const [deliveredDialogIds, setDeliveredDialogIds] = useState<number[] | null>(null);
+  /** Taking back a mark that others depend on, until the organizer confirms it. */
+  const [takeBack, setTakeBack] = useState<{ title: string; message: string; run: () => void } | null>(null);
+  const [requestCloseEdit, confirmCloseEdit] = useDiscardGuard(editOpen, editForm, () => setEditOpen(false));
   const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'));
 
   const members = useMemo(() => memberSummaries(order), [order]);
   const totals = useMemo(() => orderTotals(order), [order]);
   const groups = useMemo(() => groupOrderItems(order.items), [order.items]);
   const me = members.find((m) => m.userId === auth.userId) ?? null;
+  const myHandout = me ? handoutStatus(order, me.userId) : null;
+  const allReceived = myHandout !== null && myHandout.received === myHandout.delivered;
   const link = safePollLink(order.link);
   const hasPrices = order.items.some((item) => item.price != null);
   const paidMembers = members.filter((m) => m.status === 'PAID').length;
@@ -132,14 +145,43 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
       return true;
     } catch (error) {
       showError(error);
+      // Closed, ordered or changed by someone else since it was loaded: show the current state.
+      if (getErrorStatus(error) === 409 || getErrorStatus(error) === 404) await reload();
       return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const setQuantity = (item: OrderItem, quantity: number, userId?: number) =>
-    run(() => api.put<CollectiveOrder>('/forum/order/entry', { itemId: item.id, quantity, userId }, { params: { order: order.id } }));
+  /** Loads the current state of this order, e.g. before editing it; null when that fails. */
+  const reload = async () => {
+    try {
+      const { data } = await api.get<CollectiveOrder[]>('/forum/order', { params: { post: order.postId } });
+      const current = data.find((o) => o.id === order.id);
+      if (!current) {
+        alerts.current?.showAlert('error', 'Diese Sammelbestellung gibt es nicht mehr.');
+        onDeleted();
+        return null;
+      }
+      onChange(current);
+      return current;
+    } catch (error) {
+      showError(error);
+      return null;
+    }
+  };
+
+  const setQuantity = (item: OrderItem, quantity: number, userId?: number) => {
+    // A new quantity makes a paid entry open again and resets who got it.
+    const entry = item.entries.find((e) => e.userId === (userId ?? auth.userId));
+    const changed = quantity > 0 && entry !== undefined && entry.quantity !== quantity;
+    const resets = [
+      changed && entry.paid && 'Die Zahlung ist wieder offen.',
+      changed && (entry.handedOut || entry.received) && 'Ausgabe und Erhalt sind zurückgesetzt.',
+    ].filter(Boolean);
+    return run(() => api.put<CollectiveOrder>('/forum/order/entry', { itemId: item.id, quantity, userId }, { params: { order: order.id } }),
+      resets.length > 0 ? ['Menge geändert.', ...resets].join(' ') : undefined);
+  };
 
   const addItems = (items: Array<{ name: string; price: number | null; link: string | null }>) =>
     run(() => api.post<CollectiveOrder>('/forum/order/items', { items }, { params: { order: order.id } }),
@@ -153,8 +195,54 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
     run(() => api.put<CollectiveOrder>('/forum/order/ordered', change, { params: { order: order.id } }),
       change.ordered ? 'Als bestellt markiert' : 'Markierung entfernt');
 
-  const setPaid = (userId: number, paid: boolean) =>
-    run(() => api.put<CollectiveOrder>('/forum/order/paid', { userId, paid }, { params: { order: order.id } }));
+  const setPaid = async (userId: number, paid: boolean) => {
+    setBusy(true);
+    try {
+      const { data } = await api.put<CollectiveOrder>('/forum/order/paid',
+        { userId, paid, seen: seenEntries(order, userId) }, { params: { order: order.id } });
+      onChange(data);
+    } catch (error) {
+      showError(error);
+      // The order changed since it was loaded: show the new amount to check.
+      if (getErrorStatus(error) === 409) await reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setDelivered = (change: DeliveredChange) =>
+    run(() => api.put<CollectiveOrder>('/forum/order/delivered', change, { params: { order: order.id } }),
+      change.delivered ? 'Als geliefert markiert' : 'Markierung entfernt');
+
+  const saveOrdered = async (change: OrderedChange) => {
+    const saved = await setOrdered(change);
+    if (saved) setOrderedDialogIds(null);
+    return saved;
+  };
+
+  const saveDelivered = async (change: DeliveredChange) => {
+    if (await setDelivered(change)) setDeliveredDialogIds(null);
+  };
+
+  /** The organizer marks a member's delivered items as handed out, or takes that back. */
+  const setHandout = (userId: number, handedOut: boolean) =>
+    run(() => api.put<CollectiveOrder>('/forum/order/handout', { userId, handedOut }, { params: { order: order.id } }),
+      handedOut ? 'Als ausgegeben markiert' : 'Ausgabe zurückgenommen');
+
+  /** The viewer confirms having received their delivered items, or takes that back. */
+  const setReceived = (received: boolean) =>
+    run(() => api.put<CollectiveOrder>('/forum/order/received', { received }, { params: { order: order.id } }),
+      received ? 'Als erhalten markiert' : 'Erhalt zurückgenommen');
+
+  /** Edits the current state, not the one from when the page was loaded. */
+  const handleEdit = async () => {
+    setBusy(true);
+    const current = await reload();
+    setBusy(false);
+    if (!current) return;
+    setEditForm(orderFromServer(current));
+    setEditOpen(true);
+  };
 
   const handleClose = () => run(() => api.post<CollectiveOrder>('/forum/order/close', null, { params: { order: order.id } }),
     'Sammelbestellung geschlossen');
@@ -180,7 +268,9 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
     }
     const saved = await run(
       () => api.post<CollectiveOrder>('/forum/order/update', toOrderPayload(editForm), { params: { order: order.id } }),
-      'Sammelbestellung gespeichert',
+      resetsPayments(order, editForm)
+        ? 'Sammelbestellung gespeichert. Zahlungen für Artikel mit neuem Preis sind wieder offen.'
+        : 'Sammelbestellung gespeichert',
     );
     if (saved) setEditOpen(false);
   };
@@ -292,8 +382,8 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
     </Link>
   );
 
-  /** "Bestellt am 01.12.2026" and the tracking link; the organizer clicks it to change the mark. */
-  const renderOrdered = (item: Pick<OrderItem, 'id' | 'name' | 'orderedOn' | 'trackingLink'>, itemIds = [item.id]) => {
+  /** "Bestellt am 01.12.2026", the tracking link and "Geliefert am …"; the organizer clicks a mark to change it. */
+  const renderOrdered = (item: Pick<OrderItem, 'id' | 'name' | 'orderedOn' | 'trackingLink' | 'deliveredOn'>, itemIds = [item.id]) => {
     if (!item.orderedOn) return null;
     const tracking = safePollLink(item.trackingLink ?? null);
     return (
@@ -308,6 +398,27 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
           sx={{ height: 22, '& .MuiChip-label': { px: 0.75 } }}
         />
         {tracking && renderLink(tracking, `Sendung von ${item.name} verfolgen`, 'Sendung verfolgen')}
+        {item.deliveredOn ? (
+          <Chip
+            size="small"
+            color="success"
+            variant="outlined"
+            icon={<Inventory2Icon />}
+            label={`Geliefert am ${isoDay(item.deliveredOn)}`}
+            onClick={order.canManage && !busy ? () => setDeliveredDialogIds(itemIds) : undefined}
+            sx={{ height: 22, '& .MuiChip-label': { px: 0.75 } }}
+          />
+        ) : order.canManage && (
+          <Chip
+            size="small"
+            variant="outlined"
+            icon={<Inventory2Icon />}
+            label="Als geliefert markieren"
+            disabled={busy}
+            onClick={() => setDeliveredDialogIds(itemIds)}
+            sx={{ height: 22, '& .MuiChip-label': { px: 0.75 } }}
+          />
+        )}
       </Box>
     );
   };
@@ -355,7 +466,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
     };
     const priceText = (item: OrderItem) => (item.price != null ? formatPrice(item.price) : '–');
     // One mark for all sizes when they were ordered together; otherwise each size shows its own.
-    const sameOrdered = new Set(items.map((item) => `${item.orderedOn ?? ''}|${item.trackingLink ?? ''}`)).size === 1;
+    const sameOrdered = new Set(items.map((item) => `${item.orderedOn ?? ''}|${item.trackingLink ?? ''}|${item.deliveredOn ?? ''}`)).size === 1;
     const ownOrdered = (item: OrderItem) => (sameOrdered ? null : renderOrdered(item));
     return (
       <Box key={`group-${items[0].id}`} sx={{ py: 1.5 }}>
@@ -379,7 +490,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
               return (
                 <Box key={item.id} sx={{ py: 0.75 }}>
                   <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                    <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                    <Typography variant="body2" component="div" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                       <Box component="span" sx={{ fontWeight: 'bold', color: myQuantity > 0 ? 'primary.main' : 'text.primary' }}>
                         {variant}
                       </Box>
@@ -443,6 +554,8 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
 
   const ordered = order.items.filter((item) => item.quantity > 0);
   const notYetOrdered = ordered.filter((item) => !item.orderedOn);
+  const notYetDelivered = ordered.filter((item) => item.orderedOn && !item.deliveredOn);
+  const deliveredCount = ordered.filter((item) => item.deliveredOn).length;
   const renderShoppingList = () => (
     ordered.length === 0 ? (
       <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>Noch hat niemand etwas bestellt.</Typography>
@@ -509,6 +622,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
             {members.length} {members.length === 1 ? 'Person' : 'Personen'}
             {totals.missingPrices ? ' · Artikel ohne Preis sind nicht in der Summe' : ''}
             {ordered.length > 0 ? ` · ${ordered.length - notYetOrdered.length} von ${ordered.length} Artikeln bestellt` : ''}
+            {deliveredCount > 0 ? ` · ${deliveredCount} geliefert` : ''}
           </Typography>
           <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
             {order.canManage && (
@@ -519,6 +633,16 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
                 onClick={() => setOrderedDialogIds((notYetOrdered.length > 0 ? notYetOrdered : ordered).map((item) => item.id))}
               >
                 {notYetOrdered.length > 0 ? 'Als bestellt markieren' : 'Bestellstatus ändern'}
+              </Button>
+            )}
+            {order.canManage && notYetDelivered.length > 0 && (
+              <Button
+                size="small"
+                startIcon={<Inventory2Icon />}
+                disabled={busy}
+                onClick={() => setDeliveredDialogIds(notYetDelivered.map((item) => item.id))}
+              >
+                Als geliefert markieren
               </Button>
             )}
             <Button size="small" startIcon={<ContentCopyIcon />} onClick={handleCopyList}>Liste kopieren</Button>
@@ -554,43 +678,60 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
           />
         </Box>
         <Stack divider={<Divider flexItem />}>
-          {members.map((member) => (
-            <Stack
-              key={member.userId}
-              direction={{ xs: 'column', sm: 'row' }}
-              spacing={1}
-              sx={{ py: 1, justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' } }}
-            >
-              <Box sx={{ minWidth: 0 }}>
-                <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-                  {member.userName}{member.userId === auth.userId ? ' (du)' : ''}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                  {member.lines.map((line) => `${line.quantity}× ${line.name}`).join(', ')}
-                </Typography>
-              </Box>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
-                {member.total > 0 && (
-                  <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
-                    {member.status === 'PARTIAL' ? `${formatCents(member.open)} offen` : formatCents(member.total)}
+          {members.map((member) => {
+            const handout = handoutStatus(order, member.userId);
+            return (
+              <Stack
+                key={member.userId}
+                direction={{ xs: 'column', sm: 'row' }}
+                spacing={1}
+                sx={{ py: 1, justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' } }}
+              >
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                    {member.userName}{member.userId === auth.userId ? ' (du)' : ''}
                   </Typography>
-                )}
-                <Chip size="small" label={PAYMENT[member.status].label} color={PAYMENT[member.status].color}
-                  variant={member.status === 'OPEN' ? 'outlined' : 'filled'} />
-                {order.canManage && (
-                  member.status === 'PAID' ? (
-                    <Button size="small" color="inherit" disabled={busy} onClick={() => setPaid(member.userId, false)}>
-                      Zurücksetzen
+                  <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                    {member.lines.map((line) => `${line.quantity}× ${line.name}`).join(', ')}
+                  </Typography>
+                </Box>
+                <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1, justifyContent: { sm: 'flex-end' } }}>
+                  {member.total > 0 && (
+                    <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
+                      {member.status === 'PARTIAL' ? `${formatCents(member.open)} offen` : formatCents(member.total)}
+                    </Typography>
+                  )}
+                  <Chip size="small" label={PAYMENT[member.status].label} color={PAYMENT[member.status].color}
+                    variant={member.status === 'OPEN' ? 'outlined' : 'filled'} />
+                  {handout.label && (
+                    <Chip size="small" variant="outlined" color={handout.label === 'Erhalten' ? 'success' : 'info'}
+                      icon={/ausgegeben/i.test(handout.label) ? <HandshakeIcon /> : <CheckCircleIcon />} label={handout.label} />
+                  )}
+                  {order.canManage && (
+                    member.status === 'PAID' ? (
+                      <Button size="small" color="inherit" disabled={busy} onClick={() => setPaid(member.userId, false)}>
+                        Zurücksetzen
+                      </Button>
+                    ) : (
+                      <Button size="small" variant="outlined" color="success" disabled={busy} onClick={() => setPaid(member.userId, true)}>
+                        Als bezahlt
+                      </Button>
+                    )
+                  )}
+                  {order.canManage && handout.waiting > 0 && (
+                    <Button size="small" variant="outlined" color="info" disabled={busy} onClick={() => setHandout(member.userId, true)}>
+                      Als ausgegeben
                     </Button>
-                  ) : (
-                    <Button size="small" variant="outlined" color="success" disabled={busy} onClick={() => setPaid(member.userId, true)}>
-                      Als bezahlt
+                  )}
+                  {order.canManage && handout.waiting === 0 && handout.handedOut > 0 && (
+                    <Button size="small" color="inherit" disabled={busy} onClick={() => setHandout(member.userId, false)}>
+                      Ausgabe zurücknehmen
                     </Button>
-                  )
-                )}
+                  )}
+                </Stack>
               </Stack>
-            </Stack>
-          ))}
+            );
+          })}
         </Stack>
       </>
     )
@@ -658,23 +799,32 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
               <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                 <Typography variant="body2" color="text.secondary">
                   {me
-                    ? <>Deine Bestellung: {me.pieces} Stück{me.total > 0 ? ` · ${formatCents(me.total)}` : ''} · {PAYMENT[me.status].label}</>
+                    ? <>Deine Bestellung: {me.pieces} Stück{me.total > 0 ? ` · ${formatCents(me.total)}` : ''} · {PAYMENT[me.status].label}{myHandout?.label ? ` · ${myHandout.label}` : ''}</>
                     : order.canJoin ? 'Trag dich mit + bei den Artikeln ein, die du haben möchtest.' : 'Du hast nichts bestellt.'}
                 </Typography>
-                {(order.canAddItems || order.canManage) && (
-                  <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-                    {order.canAddItems && order.items.length < MAX_ORDER_ITEMS && (
-                      <Button size="small" startIcon={<PlaylistAddIcon />} onClick={() => setAddItemsOpen(true)}>
-                        Artikel hinzufügen
-                      </Button>
-                    )}
-                    {order.canManage && (
-                      <Button size="small" startIcon={<PersonAddIcon />} onClick={() => setForOtherOpen(true)}>
-                        Für Mitglied eintragen
-                      </Button>
-                    )}
-                  </Stack>
-                )}
+                <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+                  {myHandout && myHandout.delivered > 0 && (
+                    <Button
+                      size="small"
+                      color={allReceived ? 'inherit' : 'success'}
+                      startIcon={<CheckCircleIcon />}
+                      disabled={busy}
+                      onClick={() => setReceived(!allReceived)}
+                    >
+                      {allReceived ? 'Erhalt zurücknehmen' : 'Als erhalten markieren'}
+                    </Button>
+                  )}
+                  {order.canAddItems && order.items.length < MAX_ORDER_ITEMS && (
+                    <Button size="small" startIcon={<PlaylistAddIcon />} onClick={() => setAddItemsOpen(true)}>
+                      Artikel hinzufügen
+                    </Button>
+                  )}
+                  {order.canManage && (
+                    <Button size="small" startIcon={<PersonAddIcon />} onClick={() => setForOtherOpen(true)}>
+                      Für Mitglied eintragen
+                    </Button>
+                  )}
+                </Stack>
               </Stack>
             </>
           )}
@@ -689,7 +839,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
         onClose={() => setMenuAnchor(null)}
         slotProps={{ paper: { sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.08)' } } }}
       >
-        <MenuItem onClick={() => { setMenuAnchor(null); setEditForm(orderFromServer(order)); setEditOpen(true); }}>
+        <MenuItem disabled={busy} onClick={() => { setMenuAnchor(null); handleEdit(); }}>
           <EditIcon fontSize="small" sx={{ mr: 1 }} /> Bearbeiten
         </MenuItem>
         {order.closed ? (
@@ -714,13 +864,14 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
         onCancel={() => setConfirmDelete(false)}
       />
 
-      <Dialog open={editOpen} onClose={() => setEditOpen(false)} maxWidth="sm" fullWidth fullScreen={isPhone} slotProps={dialogPaper}>
+      {confirmCloseEdit}
+      <Dialog open={editOpen} onClose={requestCloseEdit} maxWidth="sm" fullWidth fullScreen={isPhone} slotProps={dialogPaper}>
         <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>Sammelbestellung bearbeiten</DialogTitle>
         <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>
           <OrderItemsEditor value={editForm} onChange={setEditForm} autoFocus />
         </DialogContent>
         <DialogActions sx={{ p: 2.5 }}>
-          <Button onClick={() => setEditOpen(false)} color="inherit">Abbrechen</Button>
+          <Button onClick={requestCloseEdit} color="inherit">Abbrechen</Button>
           <Button onClick={handleSaveEdit} variant="contained" disabled={busy}>
             {busy ? 'Wird gespeichert...' : 'Speichern'}
           </Button>
@@ -749,12 +900,49 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
           onCancel={() => setOrderedDialogIds(null)}
           onInvalid={(message) => alerts.current?.showAlert('warning', message)}
           onSave={async (change) => {
-            const saved = await setOrdered(change);
-            if (saved) setOrderedDialogIds(null);
-            return saved;
+            const lost = !change.ordered && order.items.some((item) => change.itemIds.includes(item.id) && item.deliveredOn);
+            if (!lost) return saveOrdered(change);
+            setTakeBack({
+              title: 'Bestellung zurücknehmen?',
+              message: 'Ein Teil der Artikel ist schon geliefert. Lieferdatum, Ausgabe und Empfangsbestätigungen dieser Artikel gehen dabei verloren.',
+              run: () => { void saveOrdered(change); },
+            });
+            return false;
           }}
         />
       )}
+
+      {deliveredDialogIds && (
+        <OrderDeliveredDialog
+          order={order}
+          initialItemIds={deliveredDialogIds}
+          busy={busy}
+          onCancel={() => setDeliveredDialogIds(null)}
+          onInvalid={(message) => alerts.current?.showAlert('warning', message)}
+          onSave={(change) => {
+            const lost = !change.delivered && order.items.some((item) => change.itemIds.includes(item.id)
+              && item.entries.some((entry) => entry.handedOut || entry.received));
+            if (!lost) {
+              void saveDelivered(change);
+              return;
+            }
+            setTakeBack({
+              title: 'Lieferung zurücknehmen?',
+              message: 'Ausgabe und Empfangsbestätigungen dieser Artikel gehen dabei verloren.',
+              run: () => { void saveDelivered(change); },
+            });
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={takeBack !== null}
+        title={takeBack?.title}
+        message={takeBack?.message}
+        confirmLabel="Zurücknehmen"
+        onConfirm={() => { takeBack?.run(); setTakeBack(null); }}
+        onCancel={() => setTakeBack(null)}
+      />
 
       {forOtherOpen && (
         <ForOtherDialog

@@ -46,7 +46,7 @@ import ConfirmDialog from '../utils/ConfirmDialog';
 import { isEmptyHtml } from '../../helper/forumQuote';
 
 // Eigene
-import { canManage, convertTimestamp, isModerator } from '../../helper/converter';
+import { authorName, canManage, convertTimestamp, isModerator } from '../../helper/converter';
 import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../utils/AlertsManager';
 import type { ForumPost, ForumTopic } from '../../types';
@@ -191,13 +191,13 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
                         {/* Wraps on phones: the pinned/locked chips move below the author */}
                         <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1, minWidth: 0 }}>
                             <Avatar
-                                alt={creator ? creator[0].toUpperCase() : 'U'}
+                                alt={authorName(creator)[0].toUpperCase()}
                                 src={avatarUrl}
                                 sx={{ bgcolor: 'primary.main', color: 'primary.contrastText', fontWeight: 'bold' }}
                             />
                             <Box sx={{ minWidth: 0 }}>
                                 <Typography variant="subtitle2" sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}>
-                                    von {creator}
+                                    von {authorName(creator)}
                                 </Typography>
                                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                                     erstellt am {convertTimestamp(creationDate)}

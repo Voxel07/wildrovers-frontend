@@ -36,23 +36,30 @@ const roles: Record<RoleGroup, string> = {
 };
 
 export default function Team() {
-  const { auth } = useAuth();
+  const { auth, ready } = useAuth();
   const isTeamMember = auth.isAuthenticated && ['Frischling', 'Mitglied', 'Vorstand', 'Admin'].includes(auth.roles ?? '');
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Names, birthdays and join dates are only sent to team members: load again after login and logout.
   useEffect(() => {
-    api.get<TeamMember[]>('/user/members')
+    if (!ready) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setMembers([]);
+    setLoading(true);
+    api.get<TeamMember[]>('/user/members', { signal })
       .then(res => {
-        setMembers(res.data);
+        if (!signal.aborted) setMembers(res.data);
       })
       .catch(err => {
-        console.error("Error fetching team members", err);
+        if (!signal.aborted) console.error("Error fetching team members", err);
       })
       .finally(() => {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       });
-  }, []);
+    return () => controller.abort();
+  }, [ready, isTeamMember]);
 
   const isBirthdayToday = (bdayStr: string | null | undefined) => {
     if (!bdayStr) return false;
@@ -218,7 +225,7 @@ export default function Team() {
                               {member.userName}
                             </Typography>
                             <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: 1.2, fontWeight: 'bold', mb: 2 }}>
-                              {isTeamMember ? `${member.firstName} ${member.lastName}` : ""}
+                              {isTeamMember ? [member.firstName, member.lastName].filter(Boolean).join(' ') : ""}
                             </Typography>
 
                             {/* Mentors info */}

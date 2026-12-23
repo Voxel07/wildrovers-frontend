@@ -16,7 +16,7 @@ import LockIcon from '@mui/icons-material/Lock';
 import ForumIcon from '@mui/icons-material/Forum';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 
-import { convertTimestamp, formatNumber } from '../../helper/converter';
+import { authorName, convertTimestamp, formatNumber } from '../../helper/converter';
 import ForumChips from './ForumChips';
 import type { ForumPost } from '../../types';
 
@@ -84,11 +84,11 @@ export default function PostList({ posts, topicId, total, page, rowsPerPage, onP
                         sx={{ fontSize: '1rem', ml: 0.75, verticalAlign: 'text-bottom', color: 'text.secondary' }} />
                     )}
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                      von {row.creator} · {convertTimestamp(row.creationDate, true)}
+                      von {authorName(row.creator)} · {convertTimestamp(row.creationDate, true)}
                     </Typography>
                     {row.lastAnswerAt != null && (
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                        letzte Antwort: {row.lastAnswerCreator} · {convertTimestamp(row.lastAnswerAt)}
+                        letzte Antwort: {authorName(row.lastAnswerCreator)} · {convertTimestamp(row.lastAnswerAt)}
                       </Typography>
                     )}
                     {/* Phones: the counters as one short line instead of a wide column */}

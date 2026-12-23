@@ -99,6 +99,8 @@ export default function Forum_Categories() {
         if (!ready) return;
         const cleanup = fetchCategory();
         return cleanup;
+        // fetchCategory is new on every render; it only depends on id.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [ready, id, auth.userId, auth.roles]);
 
     if (loading) {

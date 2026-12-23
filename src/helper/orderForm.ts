@@ -1,5 +1,5 @@
 import type { CollectiveOrder } from '../types';
-import { pollToday, POLL_LINK_MAX_LENGTH, safePollLink } from './pollForm';
+import { linkValue, pollToday, POLL_LINK_MAX_LENGTH, safePollLink } from './pollForm';
 
 // Form model of the collective order dialogs (create, edit) and the overview calculations of
 // OrderWidget. Items carry a local `key` for React; `id` is the server id (null for new items).
@@ -32,6 +32,8 @@ export interface OrderForm {
   /** Members from Frischling up may add items while the order is open. */
   allowMemberItems: boolean;
   items: OrderItemForm[];
+  /** Ids of the items the form was opened with (edit only), to tell the server which were removed. */
+  loadedItemIds?: number[];
 }
 
 export interface OrderPayload {
@@ -41,6 +43,8 @@ export interface OrderPayload {
   closingDate: string | null;
   allowMemberItems: boolean;
   items: Array<{ id: number | null; name: string; price: number | null; link: string | null }>;
+  /** Items to delete with their entries; the server keeps every other item it knows. */
+  removedItemIds: number[];
 }
 
 let nextItemKey = 0;
@@ -73,6 +77,7 @@ export function orderFromServer(order: CollectiveOrder): OrderForm {
       link: item.link ?? '',
       quantity: item.quantity,
     })),
+    loadedItemIds: order.items.map((item) => item.id),
   };
 }
 
@@ -159,6 +164,10 @@ export function validateOrder(order: OrderForm, closingDateChanged = true): stri
   if (order.closingDate !== null && (!order.closingDate || (closingDateChanged && order.closingDate < pollToday()))) {
     return 'Bitte wähle für den Bestellschluss heute oder ein späteres Datum.';
   }
+  // An item others may have ordered is removed with its button, not by clearing the name.
+  if (order.items.some((item) => item.id != null && item.name.trim() === '')) {
+    return 'Jeder Artikel braucht einen Namen. Zum Löschen nutze das Papierkorb-Symbol.';
+  }
   const items = filledItems(order);
   if (items.length === 0) return 'Bitte gib mindestens einen Artikel ein.';
   if (items.length > MAX_ORDER_ITEMS) return `Eine Sammelbestellung darf höchstens ${MAX_ORDER_ITEMS} Artikel haben.`;
@@ -187,15 +196,17 @@ export function linkError(text: string, itemName: string): string | null {
 
 /** Request body for /forum/order/create and /forum/order/update. */
 export function toOrderPayload(order: OrderForm): OrderPayload {
+  const listed = new Set(order.items.map((item) => item.id));
   return {
     title: order.title.trim(),
     description: order.description.trim() || null,
-    link: order.link.trim() || null,
+    link: linkValue(order.link),
     closingDate: order.closingDate,
     allowMemberItems: order.allowMemberItems,
     items: filledItems(order).map((item) => ({
-      id: item.id, name: item.name.trim(), price: parsePrice(item.price), link: item.link.trim() || null,
+      id: item.id, name: item.name.trim(), price: parsePrice(item.price), link: linkValue(item.link),
     })),
+    removedItemIds: (order.loadedItemIds ?? []).filter((id) => !listed.has(id)),
   };
 }
 
@@ -290,6 +301,57 @@ export function memberSummaries(order: CollectiveOrder): MemberSummary[] {
     member.status = paidLines === member.lines.length ? 'PAID' : paidLines > 0 ? 'PARTIAL' : 'OPEN';
   }
   return members.sort((a, b) => a.userName.localeCompare(b.userName, 'de', { sensitivity: 'base' }));
+}
+
+/**
+ * A member's entries as shown, sent when marking them as paid: the server refuses the mark when
+ * something was ordered or repriced since.
+ */
+export function seenEntries(order: CollectiveOrder, userId: number) {
+  return order.items.flatMap((item) => item.entries
+    .filter((entry) => entry.userId === userId)
+    .map((entry) => ({ itemId: item.id, quantity: entry.quantity, price: item.price ?? null })));
+}
+
+/** How many of a member's entries are delivered, handed out by the organizer and confirmed by the member. */
+export interface HandoutStatus {
+  total: number;
+  delivered: number;
+  handedOut: number;
+  received: number;
+  /** Delivered, but neither handed out nor confirmed by the member. */
+  waiting: number;
+  /** Null while the member has nothing yet; "Erhalten" and "Ausgegeben" only when it is everything they ordered. */
+  label: 'Erhalten' | 'Ausgegeben' | 'Teilweise erhalten' | 'Teilweise ausgegeben' | null;
+}
+
+export function handoutStatus(order: CollectiveOrder, userId: number): HandoutStatus {
+  const status: HandoutStatus = { total: 0, delivered: 0, handedOut: 0, received: 0, waiting: 0, label: null };
+  for (const item of order.items) {
+    for (const entry of item.entries) {
+      if (entry.userId !== userId) continue;
+      status.total += 1;
+      if (!item.deliveredOn) continue;
+      status.delivered += 1;
+      if (entry.handedOut) status.handedOut += 1;
+      if (entry.received) status.received += 1;
+      if (!entry.handedOut && !entry.received) status.waiting += 1;
+    }
+  }
+  if (status.total > 0 && status.received === status.total) status.label = 'Erhalten';
+  else if (status.total > 0 && status.waiting === 0 && status.delivered === status.total) status.label = 'Ausgegeben';
+  else if (status.received > 0) status.label = 'Teilweise erhalten';
+  else if (status.handedOut > 0) status.label = 'Teilweise ausgegeben';
+  return status;
+}
+
+/** Whether saving the form changes the price of an item somebody has paid for (that resets the mark). */
+export function resetsPayments(order: CollectiveOrder, form: OrderForm): boolean {
+  return form.items.some((item) => {
+    const before = order.items.find((i) => i.id === item.id);
+    return before !== undefined && cents(before.price) !== cents(parsePrice(item.price))
+      && before.entries.some((entry) => entry.paid);
+  });
 }
 
 export function orderTotals(order: CollectiveOrder): OrderTotals {

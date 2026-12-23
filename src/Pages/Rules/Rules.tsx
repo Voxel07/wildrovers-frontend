@@ -165,7 +165,8 @@ export default function Rules() {
   const [error, setError] = useState<string | null>(null);
   const [onlyChanges, setOnlyChanges] = useState(true);
   // 'new' writes a new version from the shown one; 'edit' corrects the shown version in place.
-  const [editorMode, setEditorMode] = useState<'new' | 'edit' | null>(null);
+  const [editor, setEditor] = useState<{ mode: 'new' | 'edit'; text: TeamRulesVersion } | null>(null);
+  const [openingEditor, setOpeningEditor] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   const currentNumber = versions.find(v => v.current)?.versionNumber;
@@ -209,6 +210,22 @@ export default function Rules() {
       ? diffRules(base.content, selected.content)
       : diffRules(selected.content, base.content);
   }, [compareMode, selected, base]);
+
+  /**
+   * Opens the editor for the current version, or corrects the given older one. The text is loaded
+   * again first: the page may show it from before someone else's change.
+   */
+  const openEditor = (mode: 'new' | 'edit', versionNumber?: number) => {
+    setOpeningEditor(true);
+    setError(null);
+    api.get<TeamRulesVersion>(versionNumber == null ? '/rules/current' : `/rules/versions/${versionNumber}`)
+      .then(({ data }) => {
+        setTexts(t => ({ ...t, [data.versionNumber]: data }));
+        setEditor({ mode, text: data });
+      })
+      .catch(err => setError(extractErrorMessage(err)))
+      .finally(() => setOpeningEditor(false));
+  };
 
   const setParam = (changes: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
@@ -257,10 +274,10 @@ export default function Rules() {
               PDF
             </Button>
             {isModerator(auth.roles) && (<>
-            <Button variant="outlined" startIcon={<EditIcon />} onClick={() => setEditorMode('edit')}>
+            <Button variant="outlined" startIcon={<EditIcon />} disabled={openingEditor} onClick={() => openEditor('edit')}>
               Bearbeiten
             </Button>
-            <Button variant="outlined" startIcon={<EditNoteIcon />} onClick={() => setEditorMode('new')}>
+            <Button variant="outlined" startIcon={<EditNoteIcon />} disabled={openingEditor} onClick={() => openEditor('new')}>
               Neue Version
             </Button>
             </>)}
@@ -325,7 +342,7 @@ export default function Rules() {
               label="Nur Änderungen" />
             <Stack direction="row" spacing={1}>
               {isModerator(auth.roles) && selected?.content && (
-                <Button startIcon={<EditIcon />} onClick={() => setEditorMode('edit')}>
+                <Button startIcon={<EditIcon />} disabled={openingEditor} onClick={() => openEditor('edit', selected.versionNumber)}>
                   Version {selected.versionNumber} bearbeiten
                 </Button>
               )}
@@ -475,18 +492,19 @@ export default function Rules() {
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>
       ) : null}
 
-      {editorMode && selected?.content && (
+      {editor?.text.content && (
         <RulesEditor
           open
-          base={selected.content}
-          editing={editorMode === 'edit' ? selected : undefined}
-          onClose={() => setEditorMode(null)}
+          base={editor.text.content}
+          editing={editor.mode === 'edit' ? editor.text : undefined}
+          basedOn={editor.text}
+          onClose={() => setEditor(null)}
           onPublished={(version) => {
-            const edited = editorMode === 'edit';
-            setEditorMode(null);
+            const edited = editor.mode === 'edit';
+            setEditor(null);
             setTexts(t => ({ ...t, [version.versionNumber]: version }));
             // After a new version, show what changed against the version it was based on.
-            if (!edited) setParam({ version: null, vergleich: selectedNumber != null ? String(selectedNumber) : '' });
+            if (!edited) setParam({ version: null, vergleich: String(editor.text.versionNumber) });
             loadVersions();
           }}
         />

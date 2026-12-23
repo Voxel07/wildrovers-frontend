@@ -15,9 +15,9 @@ import ConfirmDialog from '../../components/utils/ConfirmDialog';
 import useAuth from '../../context/useAuth';
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 import type {
-  AttachedPackingList, EventPackingItem, EventPackingList, InventoryItem, PackingCheck, PackingOffer, PackingOfferInput, PackingTemplate,
+  AttachedPackingList, EventPackingItem, EventPackingList, InventoryItem, PackingCheck, PackingOffer, PackingListFields, PackingOfferInput, PackingTemplate,
 } from '../../helper/packing';
-import { TemplateForm } from './PackingForms';
+import { losesPledges, TemplateForm } from './PackingForms';
 import { packingMatches } from '../../helper/packing';
 
 interface ContributionEditor {
@@ -187,14 +187,21 @@ function EventPacking({ eventId }: { eventId: string }) {
     }
   }
 
-  async function saveList(listId: number, fields: Omit<PackingTemplate, 'id'>) {
+  async function saveList(listId: number, fields: PackingListFields) {
     setBusy(true);
     try {
       const { data } = await api.put<EventPackingList>(`${url}/lists/${listId}`, fields);
       setList(data);
       setListEditor(null);
     } catch (err) {
-      alerts.current?.showAlert('error', extractErrorMessage(err));
+      if (!losesPledges(err)) {
+        alerts.current?.showAlert('error', extractErrorMessage(err));
+        // The form keeps its input; opened again it starts from the current list.
+        if (getErrorStatus(err) === 409) {
+          await api.get<EventPackingList>(url).then(({ data }) => setList(data)).catch(() => {});
+        }
+      }
+      throw err;
     } finally {
       setBusy(false);
     }
@@ -519,6 +526,7 @@ function EventPacking({ eventId }: { eventId: string }) {
           template={{
             name: listEditor.name,
             category: listEditor.category,
+            revision: listEditor.revision,
             items: listEditor.items.map(({ id, name, quantity, shared, inventoryId, category, materialSet }) => ({
               id, name, quantity, shared, inventoryId, category, materialSet,
             })),
@@ -530,7 +538,7 @@ function EventPacking({ eventId }: { eventId: string }) {
           nameLabel="Name der Packliste"
           notice="Änderungen gelten nur für dieses Event. Entfernte Gegenstände verlieren ihre Zusagen und Haken."
           onClose={() => setListEditor(null)}
-          onSave={fields => void saveList(listEditor.id, fields)}
+          onSave={fields => saveList(listEditor.id, fields)}
         />
       )}
       <ConfirmDialog

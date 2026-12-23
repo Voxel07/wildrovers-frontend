@@ -16,6 +16,14 @@ export function formatNumber(number: number): string {
   }).format(number);
 }
 
+/**
+ * The name to show for whoever wrote or created something. Content of deleted accounts stays without
+ * its author; the backend sends "deleted" (forum) or nothing (events, gallery) for them.
+ */
+export function authorName(name: string | null | undefined): string {
+  return name && name !== 'deleted' ? name : 'Gelöschtes Mitglied';
+}
+
 export const ROLES = ["Besucher", "Frischling", "Mitglied", "Vorstand", "Admin"] as const;
 export type Role = (typeof ROLES)[number];
 const roles: readonly string[] = ROLES;

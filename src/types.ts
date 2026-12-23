@@ -43,8 +43,6 @@ export interface User {
   ribbon?: string | null;
   /** Banner color as #rrggbb; null for the default color. */
   ribbonColor?: string | null;
-  yearlyFeePaid?: boolean;
-  yearlyFees?: Array<{ id?: number; feeYear: number }>;
   hasPaidCurrentYear?: boolean;
   /** False for Frischlinge and for members in the year they became one; missing when not computed. */
   feeDueCurrentYear?: boolean | null;
@@ -104,11 +102,6 @@ export interface LatestPost {
   creator: string;
   creationDate: number;
   lastActivityAt?: number | null;
-}
-
-/** Event handlers that only need to stop the click from reaching the row behind. */
-export interface StoppableEvent {
-  stopPropagation(): void;
 }
 
 export interface ForumTopic {
@@ -244,6 +237,10 @@ export interface OrderEntry {
   userName: string;
   quantity: number;
   paid: boolean;
+  /** The organizer handed the item out to this member. */
+  handedOut?: boolean;
+  /** The member confirmed having received it. */
+  received?: boolean;
 }
 
 export interface OrderItem {
@@ -262,6 +259,8 @@ export interface OrderItem {
   orderedOn?: string | null;
   /** Optional http(s) link to follow the shipment. */
   trackingLink?: string | null;
+  /** yyyy-MM-dd: day the item arrived with the organizer; missing or null while not delivered. */
+  deliveredOn?: string | null;
   entries: OrderEntry[];
 }
 
@@ -308,7 +307,6 @@ export interface WrEvent {
   /** ISO LocalDateTime */
   eventEndDate?: string | null;
   location?: string | null;
-  googleCalendarEventId?: string | null;
   creatorName?: string | null;
   forumPostUrl?: string | null;
   forumPostId?: number | null;

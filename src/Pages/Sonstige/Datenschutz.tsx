@@ -72,7 +72,7 @@ const Datenschutz = () => {
         Datenschutzerklärung
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 4 }}>
-        Stand: November 2026
+        Stand: Dezember 2026
       </Typography>
 
       <Divider sx={{ mb: 4 }} />
@@ -83,7 +83,7 @@ const Datenschutz = () => {
             1. Verantwortlicher
           </Typography>
           <Typography variant="body1" color="text.secondary">
-            Wild Rovers Western e.V.<br />
+            Wild Rovers Württemberg<br />
             [Vereinsadresse]<br />
             E-Mail: <RevealEmail />
           </Typography>
@@ -138,8 +138,17 @@ const Datenschutz = () => {
           <Typography variant="body1" color="text.secondary">
             Bei der Registrierung werden die von Ihnen angegebenen Daten (Benutzername,
             E-Mail-Adresse) ausschließlich zur Bereitstellung des Benutzerkontos verwendet.
-            Eine Weitergabe an Dritte erfolgt nicht. Mit der Löschung Ihres Kontos werden
-            alle zugehörigen Daten vollständig entfernt.
+            Eine Weitergabe an Dritte erfolgt nicht.
+          </Typography>
+          <Typography variant="body1" color="text.secondary" sx={{ mt: 1 }}>
+            <strong>Löschung des Kontos:</strong> Mit der Löschung Ihres Kontos entfernen wir Ihre
+            Profil- und Kontaktdaten. Von Ihnen erstellte Beiträge, Veranstaltungen und
+            Galerieeinträge bleiben ohne Ihren Namen erhalten; auf Wunsch löschen wir auch diese,
+            soweit sie nicht für Beiträge anderer Mitglieder benötigt werden. Buchungen der
+            Teamkasse bleiben mit Namen gespeichert, solange sie für die Nachvollziehbarkeit der
+            Kasse erforderlich sind. Damit ein gelöschtes Konto nicht automatisch neu angelegt
+            wird, bewahren wir eine technische Kennung ohne Namen auf; auf Wunsch entfernen wir
+            auch diese.
           </Typography>
         </section>
 

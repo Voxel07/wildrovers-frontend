@@ -78,7 +78,6 @@ function App() {
               <Suspense fallback={null}>
               <Routes>
                 {/*Public Routes */}
-                {/* <Route path="/" element={<Member />} /> */}
                 <Route path="/" element={<LandingPage />} />
                 <Route path="Login" element={<LogIn />} />
                 <Route path="password-reset" element={<PasswordReset />} />

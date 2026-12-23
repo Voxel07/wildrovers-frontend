@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { use, useState } from 'react';
 import { useNavigate, useLocation } from "react-router-dom";
 
 // Material UI
@@ -38,6 +38,7 @@ import RoversLogo from '../../images/WRW_small.webp';
 import NavbarLogo from './Navbar-Logo';
 import NavbarLogin from './Navbar-LoginPromt';
 import useAuth from '../../context/useAuth';
+import { AlertsContext } from '../utils/AlertsManager';
 import { hasRequiredRole } from '../../helper/converter';
 
 const navItems = [
@@ -57,6 +58,7 @@ const DRAWER_WIDTH = 260;
  */
 const ResponsiveAppBar = () => {
   const { auth, logout } = useAuth();
+  const alertsManagerRef = use(AlertsContext);
   const navigate = useNavigate();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -73,7 +75,12 @@ const ResponsiveAppBar = () => {
   };
 
   const handleLogout = async () => {
-    await logout();
+    try {
+      await logout();
+    } catch {
+      alertsManagerRef.current?.showAlert('error', 'Abmelden fehlgeschlagen: Der Server ist nicht erreichbar. Du bist noch angemeldet.');
+      return;
+    }
     navigate('/', { replace: true });
   };
 

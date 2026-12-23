@@ -7,13 +7,15 @@ import { formatDate, formatDateTime, formatTime, toDate } from '../../helper/dat
 import { hasRequiredRole, isModerator } from '../../helper/converter';
 import EventFormDialog, { type EventFormValues } from '../../components/Events/EventFormDialog';
 import PackingProgressBorder from '../../components/Events/PackingProgressBorder';
-import { eventHasPassed, PAST_EVENT_HINT } from '../../helper/events';
+import { daysBetween, eventHasPassed, PAST_EVENT_HINT } from '../../helper/events';
 import type { AttendanceStatus, User, WrEvent } from '../../types';
 import type { SvgIconProps } from '@mui/material/SvgIcon';
 
 // Material UI
 import {
+  Alert,
   Box,
+  CircularProgress,
   Container,
   Typography,
   Button,
@@ -92,6 +94,8 @@ export default function Events() {
   const canManageAttendance = isLoggedIn && canModerate;
 
   const [events, setEvents] = useState<WrEvent[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(true);
+  const [eventsError, setEventsError] = useState<string | null>(null);
   // The dialog gets a new key per opening, so its form starts from initialValues.
   const [modal, setModal] = useState(CLOSED_MODAL);
   const [searchParams] = useSearchParams();
@@ -144,8 +148,17 @@ export default function Events() {
     const controller = new AbortController();
     const { signal } = controller;
     api.get<WrEvent[]>('/event', { params: { year: selectedYear, summary: true }, signal })
-      .then(({ data }) => { if (!signal.aborted) setEvents(data); })
-      .catch(err => { if (!signal.aborted) console.error("Error fetching events", err); });
+      .then(({ data }) => {
+        if (signal.aborted) return;
+        setEvents(data);
+        setEventsError(null);
+      })
+      .catch(err => {
+        if (signal.aborted) return;
+        console.error("Error fetching events", err);
+        setEventsError(extractErrorMessage(err));
+      })
+      .finally(() => { if (!signal.aborted) setEventsLoading(false); });
     return () => controller.abort();
   }, [selectedYear, ready, auth.userId, auth.roles, eventRevision]);
 
@@ -272,8 +285,8 @@ export default function Events() {
   );
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  // The next upcoming event (today's included)
-  const nextEvent = sortedEvents.find(e => new Date(e.eventDate) >= today) ?? null;
+  // The next upcoming event (running and today's included)
+  const nextEvent = sortedEvents.find(e => !eventHasPassed(e)) ?? null;
   // Centred on load: the next event, or the last one of a year that is over.
   const focusEventId = (nextEvent ?? sortedEvents[sortedEvents.length - 1])?.id ?? null;
 
@@ -364,9 +377,23 @@ export default function Events() {
           );
         })()}
 
+        {eventsError && (
+          <Alert
+            severity="error"
+            sx={{ mb: 4 }}
+            action={<Button color="inherit" size="small" onClick={() => { fetchEventYears(); setEventRevision(value => value + 1); }}>Erneut versuchen</Button>}
+          >
+            Die Events konnten nicht geladen werden: {eventsError}
+          </Alert>
+        )}
+
         {/* Timeline representation */}
         <Box>
         {(() => {
+          if (sortedEvents.length === 0 && eventsLoading) {
+            return <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress /></Box>;
+          }
+          if (sortedEvents.length === 0 && eventsError) return null;
           if (sortedEvents.length === 0) {
             return (
               <Typography align="center" color="text.secondary" sx={{ fontStyle: 'italic', py: 4 }}>
@@ -380,9 +407,9 @@ export default function Events() {
               {sortedEvents.map((event, index) => {
                 const isCreator = event.creatorName === currentUsername;
                 const canModify = isTeamMember && (isCreator || canModerate);
-                const isFuture = new Date(event.eventDate) >= today;
-                // Over: members can no longer answer; Vorstand/Admin use "Teilnehmer".
+                                // Over: members can no longer answer; Vorstand/Admin use "Teilnehmer".
                 const isPast = eventHasPassed(event);
+                const isFuture = !isPast;
                 const canRespond = isLoggedIn && !isPast;
                 // Packing lists are for the team (the backend allows Frischling and up).
                 const packing = event.packingProgress;
@@ -391,7 +418,10 @@ export default function Events() {
                   ? `Packliste · ${packing.sharedPacked} von ${packing.sharedRequired} gemeinsamen Teilen gepackt`
                   : 'Packliste';
                 const isNextEvent = nextEvent && nextEvent.id === event.id;
-                const daysToNext = isNextEvent ? Math.ceil((new Date(event.eventDate).getTime() - today.getTime()) / (1000 * 60 * 60 * 24)) : 0;
+                const daysToNext = isNextEvent ? daysBetween(today, event.eventDate) : 0;
+                // Negative while an event of several days is running.
+                const countdown = daysToNext < 0 ? 'Läuft gerade' : daysToNext === 0 ? 'Heute!' : null;
+                const daysSincePrevious = index > 0 ? daysBetween(sortedEvents[index - 1].eventDate, event.eventDate) : 0;
                 const { dateTextOnly, timeTextOnly } = parseEventDate(event.eventDate, event.eventEndDate);
 
                 return (
@@ -412,8 +442,8 @@ export default function Events() {
                             zIndex: 1
                           }} />
                           <Chip
-                            label={`${Math.round((new Date(event.eventDate).getTime() - new Date(sortedEvents[index - 1].eventDate).getTime()) / (1000 * 60 * 60 * 24))} T.`}
-                            title={`${Math.round((new Date(event.eventDate).getTime() - new Date(sortedEvents[index - 1].eventDate).getTime()) / (1000 * 60 * 60 * 24))} Tage zwischen den Terminen`}
+                            label={`${daysSincePrevious} T.`}
+                            title={`${daysSincePrevious} Tage zwischen den Terminen`}
                             size="small"
                             sx={{
                               zIndex: 2,
@@ -451,8 +481,8 @@ export default function Events() {
                         </Typography>
                         {isNextEvent && (
                           <Chip
-                            label={daysToNext === 0 ? "Heute!" : `In ${daysToNext} T.`}
-                            title={daysToNext === 0 ? "Heute!" : `In ${daysToNext} Tagen`}
+                            label={countdown ?? `In ${daysToNext} T.`}
+                            title={countdown ?? `In ${daysToNext} Tagen`}
                             color="primary"
                             size="small"
                             sx={{
@@ -535,7 +565,7 @@ export default function Events() {
                                   </Typography>
                                   {isNextEvent && (
                                     <Chip
-                                      label={daysToNext === 0 ? "Heute!" : `In ${daysToNext} T.`}
+                                      label={countdown ?? `In ${daysToNext} T.`}
                                       color="primary"
                                       size="small"
                                       sx={{ fontWeight: 'bold', fontSize: '0.65rem', height: 18, ml: 1.5 }}
@@ -767,7 +797,10 @@ export default function Events() {
             Bist du sicher, dass du das Event <strong>{eventToDelete?.title}</strong> löschen möchtest?
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Dies löscht auch den zugehörigen Google Kalender-Eintrag unwiderruflich aus dem System.
+            Der Kalender-Eintrag wird ebenfalls gelöscht.
+            {eventToDelete?.forumPostId && !eventToDelete.reusesForumPost
+              && ' Auch der Forumsbeitrag zu diesem Event wird mit allen Antworten, Umfragen und Sammelbestellungen gelöscht.'}
+            {' '}Das kann nicht rückgängig gemacht werden.
           </Typography>
         </DialogContent>
         <DialogActions sx={{ p: 3, borderTop: '1px solid rgba(255,255,255,0.08)' }}>

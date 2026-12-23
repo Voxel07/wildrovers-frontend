@@ -14,7 +14,6 @@ import EventNoteIcon from '@mui/icons-material/EventNote';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 
-import ForumContent from './ForumContent';
 import PackingSummary from '../Events/PackingSummary';
 import { eventHasPassed, PAST_EVENT_HINT } from '../../helper/events';
 import { formatEventRange } from '../../helper/dateFormat';
@@ -79,7 +78,9 @@ export default function EventAttendanceCard({ event, userName, isLoggedIn, isTea
             Ort: <strong>{event.location}</strong> | Datum: <strong>{formatEventRange(event.eventDate, event.eventEndDate)}</strong>
           </Typography>
 
-          {event.reusesForumPost && event.description && <ForumContent html={event.description} />}
+          {event.reusesForumPost && event.description && (
+            <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{event.description}</Typography>
+          )}
           {isTeamMember && <PackingSummary event={event} />}
 
           {canRespond && (

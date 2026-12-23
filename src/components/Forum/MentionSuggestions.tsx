@@ -7,6 +7,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
 
 import api from '../../helper/api';
+import { fitsMention, mentionQuery } from '../../helper/mention';
 
 interface Candidate {
   id: number;
@@ -31,17 +32,17 @@ interface MentionSuggestionsProps {
 /** Widest the suggestion list gets (px). */
 const POPUP_MAX_WIDTH = 280;
 
-/** "@" directly after a space, bracket or line start, followed by up to 40 name characters. */
-const MENTION_BEFORE_CURSOR = /(?:^|[\s(])@([\p{L}\p{N}_.-]{0,40})$/u;
-
 /**
  * Suggests team members while an "@name" is typed in the editor. Arrow keys choose, Enter or
  * Tab inserts, Escape closes. The mentioned member is notified when the text is saved.
  */
 export default function MentionSuggestions({ quillRef, editorKey }: MentionSuggestionsProps) {
   const [mention, setMention] = useState<MentionState | null>(null);
-  const [items, setItems] = useState<Candidate[]>([]);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [active, setActive] = useState(0);
+  // The candidates belong to an earlier query until the next answer arrives. Without this check,
+  // Enter right after "@Max Morgen" could still insert "Max Mustermann".
+  const items = mention ? candidates.filter((c) => fitsMention(c.userName, mention.query)) : [];
   // Read by the editor listeners, which are registered once per editor.
   const mentionRef = useRef(mention);
   const itemsRef = useRef(items);
@@ -74,16 +75,16 @@ export default function MentionSuggestions({ quillRef, editorKey }: MentionSugge
       }
       const [, offset] = editor.getLine(selection.index);
       const before = editor.getText(selection.index - offset, offset);
-      const match = MENTION_BEFORE_CURSOR.exec(before);
-      if (!match) {
+      const query = mentionQuery(before);
+      if (query === null) {
         setMention(null);
         return;
       }
       const bounds = editor.getBounds(selection.index);
       const rect = editor.root.getBoundingClientRect();
       setMention({
-        start: selection.index - match[1].length - 1,
-        query: match[1],
+        start: selection.index - query.length - 1,
+        query,
         top: rect.top + (bounds?.bottom ?? 0) + 4,
         // Kept inside the screen: near the right edge of a phone the list would be cut off.
         left: Math.max(8, Math.min(rect.left + (bounds?.left ?? 0), window.innerWidth - POPUP_MAX_WIDTH - 8)),
@@ -118,7 +119,7 @@ export default function MentionSuggestions({ quillRef, editorKey }: MentionSugge
   const query = mention?.query;
   useEffect(() => {
     if (query === undefined) {
-      setItems([]);
+      setCandidates([]);
       return;
     }
     let cancelled = false;
@@ -126,10 +127,10 @@ export default function MentionSuggestions({ quillRef, editorKey }: MentionSugge
       api.get<Candidate[]>('/forum/mentions', { params: { q: query } })
         .then(res => {
           if (cancelled) return;
-          setItems(res.data ?? []);
+          setCandidates(res.data ?? []);
           setActive(0);
         })
-        .catch(() => { if (!cancelled) setItems([]); });
+        .catch(() => { if (!cancelled) setCandidates([]); });
     }, 150);
     return () => {
       cancelled = true;

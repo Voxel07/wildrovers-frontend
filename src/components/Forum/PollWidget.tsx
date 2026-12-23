@@ -1,4 +1,5 @@
-import { useState, useEffect, use } from 'react';
+import { useState, useEffect, useRef, use } from 'react';
+import useDiscardGuard from '../../hooks/useDiscardGuard';
 import type { Poll, PollOption, WrEvent } from '../../types';
 import { Link as RouterLink } from 'react-router-dom';
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
@@ -88,7 +89,9 @@ export default function PollWidget(props: PollWidgetProps) {
   const [poll, setPoll] = useState<Poll>(pollData);
   const [voting, setVoting] = useState(false);
   const [showVoters, setShowVoters] = useState(false);
-  const [voterData, setVoterData] = useState<OptionVoters[]>([]);
+  const [voterData, setVoterData] = useState<OptionVoters[] | null>(null);
+  // Ticks the user changed but has not sent yet; a reload of the post must not undo them.
+  const editingVote = useRef(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [closing, setClosing] = useState(false);
   const [today, setToday] = useState(pollToday);
@@ -133,9 +136,7 @@ export default function PollWidget(props: PollWidgetProps) {
     setEditOpen(true);
   };
 
-  const handleCloseEdit = () => {
-    setEditOpen(false);
-  };
+  const [requestCloseEdit, confirmCloseEdit] = useDiscardGuard(editOpen, editForm, () => setEditOpen(false));
 
   const handleEditSubmit = () => {
     const validationError = validatePoll(editForm);
@@ -152,7 +153,6 @@ export default function PollWidget(props: PollWidgetProps) {
       .then(response => {
         alertsManagerRef.current?.showAlert('success', 'Umfrage aktualisiert!');
         setEditOpen(false);
-        setVoterData([]); // clear stale voter data
         if (response.data && response.data.id) {
           setPoll(response.data);
         }
@@ -170,9 +170,16 @@ export default function PollWidget(props: PollWidgetProps) {
 
   // Check if current user has already voted and load their votes
   useEffect(() => {
-    if (auth.user && poll) {
+    let cancelled = false;
+    if (auth.user) {
       api.get<number[]>('/forum/poll/myVotes', { params: { poll: poll.id } })
         .then(response => {
+          if (cancelled) return;
+          if (editingVote.current && !closed) {
+            // Only drop ticks of options that no longer exist.
+            setSelectedOptions(ticks => ticks.filter(id => poll.options.some(option => option.id === id)));
+            return;
+          }
           const votes = response.data || [];
           setSelectedOptions(votes);
           setHasVoted(votes.length > 0);
@@ -181,14 +188,31 @@ export default function PollWidget(props: PollWidgetProps) {
           console.error("Failed to check if user has voted", err);
         })
         .finally(() => {
-          setLoading(false);
+          if (!cancelled) setLoading(false);
         });
     } else {
       setLoading(false);
     }
-  }, [poll, auth.user]);
+    return () => { cancelled = true; };
+  }, [poll, closed, auth.user]);
+
+  // Loaded again whenever the poll changes, so names never belong to an older state.
+  useEffect(() => {
+    if (!showVoters) return;
+    let cancelled = false;
+    api.get<OptionVoters[]>('/forum/poll/voters', { params: { poll: poll.id } })
+      .then(({ data }) => { if (!cancelled) setVoterData(data || []); })
+      .catch(err => {
+        if (cancelled) return;
+        console.error("Failed to fetch voters", err);
+        setShowVoters(false);
+        alertsManagerRef.current?.showAlert('error', 'Fehler beim Laden der Wähler');
+      });
+    return () => { cancelled = true; };
+  }, [poll, showVoters, alertsManagerRef]);
 
   const handleCheckboxChange = (optionId: number) => {
+    editingVote.current = true;
     setSelectedOptions(prev =>
       prev.includes(optionId) ? prev.filter(id => id !== optionId) : [...prev, optionId]
     );
@@ -212,17 +236,10 @@ export default function PollWidget(props: PollWidgetProps) {
     api.post<Poll>(`/forum/poll/vote?${searchParams.toString()}`)
       .then(response => {
         alertsManagerRef.current?.showAlert('success', 'Stimme erfolgreich abgegeben!');
+        editingVote.current = false;
         setHasVoted(true);
         if (response.data && response.data.id) {
           setPoll(response.data);
-        }
-        // Refresh voter names if currently shown, otherwise clear for next toggle
-        if (showVoters) {
-          api.get<OptionVoters[]>('/forum/poll/voters', { params: { poll: poll.id } })
-            .then(res => setVoterData(res.data || []))
-            .catch(() => {});
-        } else {
-          setVoterData([]);
         }
       })
       .catch(error => {
@@ -235,23 +252,6 @@ export default function PollWidget(props: PollWidgetProps) {
       .finally(() => {
         setVoting(false);
       });
-  };
-
-  const handleToggleVoters = () => {
-    if (!showVoters && voterData.length === 0) {
-      // Fetch voter names from backend
-      api.get<OptionVoters[]>('/forum/poll/voters', { params: { poll: poll.id } })
-        .then(response => {
-          setVoterData(response.data || []);
-          setShowVoters(true);
-        })
-        .catch(err => {
-          console.error("Failed to fetch voters", err);
-          alertsManagerRef.current?.showAlert('error', 'Fehler beim Laden der Wähler');
-        });
-    } else {
-      setShowVoters(!showVoters);
-    }
   };
 
   const handleOpenEventDialog = (option: PollOption) => {
@@ -403,7 +403,7 @@ export default function PollWidget(props: PollWidgetProps) {
             ) : (
               <RadioGroup
                 value={selectedOptions[0] || ''}
-                onChange={(e) => setSelectedOptions([Number(e.target.value)])}
+                onChange={(e) => { editingVote.current = true; setSelectedOptions([Number(e.target.value)]); }}
               >
                 {poll.options.map((option) => (
                   <Stack key={option.id} direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
@@ -434,7 +434,7 @@ export default function PollWidget(props: PollWidgetProps) {
               const optVotes = option.votes || 0;
               const percentage = totalVotes > 0 ? Math.round((optVotes / totalVotes) * 100) : 0;
               const isUserChoice = selectedOptions.includes(option.id);
-              const voterEntry = voterData.find(v => v.optionId === option.id);
+              const voterEntry = voterData?.find(v => v.optionId === option.id);
               const names = voterEntry?.voterNames || [];
 
               return (
@@ -468,7 +468,7 @@ export default function PollWidget(props: PollWidgetProps) {
                     }}
                   />
                   {/* Voter names directly under each option */}
-                  {showVoters && (
+                  {showVoters && voterData && (
                     <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
                       {names.length > 0 ? names.join(', ') : 'Keine Stimmen'}
                     </Typography>
@@ -496,7 +496,7 @@ export default function PollWidget(props: PollWidgetProps) {
                 variant="outlined"
                 color="secondary"
                 size="small"
-                onClick={() => setHasVoted(false)}
+                onClick={() => { editingVote.current = true; setHasVoted(false); }}
               >
                 Stimme ändern
               </Button>
@@ -507,7 +507,7 @@ export default function PollWidget(props: PollWidgetProps) {
               <Button
                 variant="text"
                 size="small"
-                onClick={handleToggleVoters}
+                onClick={() => { setVoterData(null); setShowVoters(!showVoters); }}
               >
                 {showVoters ? 'Stimmen ausblenden' : 'Stimmen anzeigen'}
               </Button>
@@ -549,10 +549,11 @@ export default function PollWidget(props: PollWidgetProps) {
       onCancel={() => setConfirmClose(false)}
     />
 
+    {confirmCloseEdit}
     {/* Edit Poll Dialog */}
     <Dialog
       open={editOpen}
-      onClose={handleCloseEdit}
+      onClose={requestCloseEdit}
       maxWidth="sm"
       fullWidth
       slotProps={{ paper: {
@@ -571,7 +572,7 @@ export default function PollWidget(props: PollWidgetProps) {
         <PollOptionsEditor value={editForm} onChange={setEditForm} allowReplace={false} canSetDeadline={isPollCreator} autoFocus />
       </DialogContent>
       <DialogActions sx={{ p: 2.5 }}>
-        <Button onClick={handleCloseEdit} color="inherit">
+        <Button onClick={requestCloseEdit} color="inherit">
           Abbrechen
         </Button>
         <Button
