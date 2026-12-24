@@ -5,6 +5,9 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Link previews point to `www.wild-rovers.de` instead of the old `new.wild-rovers.de`.
+
 ## [0.5.0] 23.12.2026
 
 Needs the backend of the same release (`removedItemIds` and `seen` on collective orders, partial
