@@ -1,4 +1,4 @@
-import type { CollectiveOrder } from '../types';
+import type { CollectiveOrder, OrderItem } from '../types';
 import { linkValue, pollToday, POLL_LINK_MAX_LENGTH, safePollLink } from './pollForm';
 
 // Form model of the collective order dialogs (create, edit) and the overview calculations of
@@ -258,6 +258,8 @@ export const formatPrice = (price: number) => euro.format(price);
 
 export type PaymentStatus = 'PAID' | 'PARTIAL' | 'OPEN';
 
+export const PAYMENT_LABEL: Record<PaymentStatus, string> = { PAID: 'Bezahlt', PARTIAL: 'Teilweise bezahlt', OPEN: 'Offen' };
+
 /** What one member ordered in total. */
 export interface MemberSummary {
   userId: number;
@@ -343,6 +345,34 @@ export function handoutStatus(order: CollectiveOrder, userId: number): HandoutSt
   else if (status.received > 0) status.label = 'Teilweise erhalten';
   else if (status.handedOut > 0) status.label = 'Teilweise ausgegeben';
   return status;
+}
+
+/** The member has everything they ordered, handed out or confirmed. */
+export const isHandedOut = (status: HandoutStatus) => status.label === 'Erhalten' || status.label === 'Ausgegeben';
+
+/** Items with the same order date, tracking link and delivery date. */
+export interface OrderShipment {
+  orderedOn: string | null;
+  trackingLink: string | null;
+  deliveredOn: string | null;
+  items: OrderItem[];
+}
+
+/**
+ * Status of the items somebody wants or that are marked. The organizer marks the whole order, so
+ * this is normally one shipment; what is not ordered yet comes last.
+ */
+export function orderShipments(order: CollectiveOrder): OrderShipment[] {
+  const shipments = new Map<string, OrderShipment>();
+  for (const item of order.items) {
+    if (item.quantity === 0 && !item.orderedOn) continue;
+    const { orderedOn = null, trackingLink = null, deliveredOn = null } = item;
+    const key = JSON.stringify([orderedOn, trackingLink, deliveredOn]);
+    const shipment = shipments.get(key);
+    if (shipment) shipment.items.push(item);
+    else shipments.set(key, { orderedOn, trackingLink, deliveredOn, items: [item] });
+  }
+  return [...shipments.values()].sort((a, b) => Number(!a.orderedOn) - Number(!b.orderedOn));
 }
 
 /** Whether saving the form changes the price of an item somebody has paid for (that resets the mark). */

@@ -12,7 +12,6 @@ import { useTheme } from '@mui/material/styles';
 
 import type { CollectiveOrder } from '../../types';
 import { DateField } from '../utils/DateFields';
-import OrderItemChecklist from './OrderItemChecklist';
 import { pollToday } from '../../helper/pollForm';
 import { formatDate } from '../../helper/dateFormat';
 
@@ -31,8 +30,6 @@ export interface DeliveredChange {
 
 interface OrderDeliveredDialogProps {
   order: CollectiveOrder;
-  /** Items ticked when the dialog opens. */
-  initialItemIds: number[];
   busy: boolean;
   onCancel: () => void;
   onSave: (change: DeliveredChange) => void;
@@ -40,58 +37,47 @@ interface OrderDeliveredDialogProps {
   onInvalid: (message: string) => void;
 }
 
-/** Organizer: marks ordered items as delivered with the day they arrived, or takes the mark back. */
-export default function OrderDeliveredDialog({ order, initialItemIds, busy, onCancel, onSave, onInvalid }: OrderDeliveredDialogProps) {
+/** Organizer: marks everything ordered as delivered with the day they arrived, or takes the mark back. */
+export default function OrderDeliveredDialog({ order, busy, onCancel, onSave, onInvalid }: OrderDeliveredDialogProps) {
   const fullScreen = useMediaQuery(useTheme().breakpoints.down('sm'));
   const today = pollToday();
-  // Ordered items someone signed up for, and every item already marked.
-  const items = order.items.filter((item) => item.orderedOn
-    && (item.quantity > 0 || item.deliveredOn || initialItemIds.includes(item.id)));
-  // Prefilled from an item that is already marked, so editing keeps the day.
-  const marked = items.find((item) => initialItemIds.includes(item.id) && item.deliveredOn);
-  const [selected, setSelected] = useState<Set<number>>(() => new Set(initialItemIds));
-  const [deliveredOn, setDeliveredOn] = useState(marked?.deliveredOn ?? today);
-
-  const chosen = items.filter((item) => selected.has(item.id));
-  const markedIds = chosen.filter((item) => item.deliveredOn).map((item) => item.id);
+  const items = order.items.filter((item) => item.orderedOn);
+  const lastOrder = items.map((item) => item.orderedOn!).sort().at(-1);
+  const deliveries = items.flatMap((item) => item.deliveredOn ?? []).sort();
+  const allDelivered = deliveries.length === items.length;
+  // Prefilled so editing keeps the day.
+  const [deliveredOn, setDeliveredOn] = useState((allDelivered && deliveries.at(-1)) || today);
+  const replaces = deliveries.length > 0 && (!allDelivered || new Set(deliveries).size > 1);
 
   const save = () => {
-    if (chosen.length === 0) return onInvalid('Bitte wähle mindestens einen Artikel.');
     if (!deliveredOn) return onInvalid('Bitte gib das Lieferdatum an.');
     if (deliveredOn > today) return onInvalid('Das Lieferdatum liegt in der Zukunft.');
-    const tooEarly = chosen.find((item) => item.orderedOn && deliveredOn < item.orderedOn);
-    if (tooEarly) return onInvalid(`„${tooEarly.name}“ wurde erst am ${formatDate(tooEarly.orderedOn)} bestellt.`);
-    onSave({ itemIds: chosen.map((item) => item.id), delivered: true, deliveredOn });
+    if (lastOrder && deliveredOn < lastOrder) return onInvalid(`Bestellt wurde erst am ${formatDate(lastOrder)}.`);
+    onSave({ itemIds: items.map((item) => item.id), delivered: true, deliveredOn });
   };
+  const unmark = () => onSave({ itemIds: items.filter((item) => item.deliveredOn).map((item) => item.id), delivered: false });
 
   return (
     <Dialog open onClose={onCancel} maxWidth="sm" fullWidth fullScreen={fullScreen} slotProps={dialogPaper}>
-      <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>Als geliefert markieren</DialogTitle>
+      <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>{allDelivered ? 'Lieferung' : 'Als geliefert markieren'}</DialogTitle>
       <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>
         <Stack spacing={2.5} sx={{ pt: 1 }}>
           <DateField label="Geliefert am" value={deliveredOn} onChange={setDeliveredOn} max={today} required />
-          <OrderItemChecklist
-            items={items}
-            selected={selected}
-            onChange={setSelected}
-            emptyText="Noch ist kein Artikel als bestellt markiert."
-            note={(item) => (item.deliveredOn
-              ? ` · geliefert am ${formatDate(item.deliveredOn)}`
-              : ` · bestellt am ${formatDate(item.orderedOn)}`)}
-          />
           <Typography variant="caption" color="text.secondary">
-            Mitglieder können gelieferte Artikel selbst als erhalten markieren.
+            Gilt für alles, was bestellt ist. Danach kannst du die Artikel im Tab „Ausgabe“ an die Mitglieder ausgeben;
+            sie können den Erhalt auch selbst bestätigen.
+            {replaces && ' Schon eingetragene Lieferdaten werden durch dieses ersetzt.'}
           </Typography>
         </Stack>
       </DialogContent>
       <DialogActions sx={{ p: 2.5, gap: 1, flexWrap: 'wrap' }}>
-        {markedIds.length > 0 && (
-          <Button color="warning" disabled={busy} onClick={() => onSave({ itemIds: markedIds, delivered: false })} sx={{ mr: 'auto' }}>
+        {deliveries.length > 0 && (
+          <Button color="warning" disabled={busy} onClick={unmark} sx={{ mr: 'auto' }}>
             Markierung entfernen
           </Button>
         )}
         <Button onClick={onCancel} color="inherit">Abbrechen</Button>
-        <Button variant="contained" disabled={busy || chosen.length === 0} onClick={save}>
+        <Button variant="contained" disabled={busy} onClick={save}>
           {busy ? 'Wird gespeichert...' : 'Speichern'}
         </Button>
       </DialogActions>

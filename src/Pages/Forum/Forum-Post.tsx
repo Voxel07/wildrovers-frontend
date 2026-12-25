@@ -259,13 +259,18 @@ export default function Forum_Post() {
       .catch(() => { /* No such answer (deleted, or no new ones): stay where we are. */ });
   }, [id, fetchData]);
 
-  // Read tracking is a separate write, so reloads and silent refetches do not count as views.
+  // Opening the page counts as a view, also on a reload; silent refetches do not count.
+  // For members the same request marks the post as read.
   // The previous read time tells which answers are new; the page jumps to the first of them,
   // unless the address names an answer (handled by the effect below).
   useEffect(() => {
     if (!ready) return;
     setPreviousViewedAt(null);
-    if (!isLoggedIn) return;
+    if (!isLoggedIn) {
+      api.post('/forum/post/view/visitor', null, { params: { post: id } })
+        .catch(() => { /* only the view counter; nothing to show */ });
+      return;
+    }
     const namesAnswer = /^#answer-\d+$/.test(window.location.hash);
     let cancelled = false;
     api.post<{ previousViewedAt: number | null }>('/forum/post/view', null, { params: { post: id } })

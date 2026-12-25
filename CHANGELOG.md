@@ -5,6 +5,16 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] 24.12.2026
+
+### Changed
+- Collective orders: order date, delivery date and tracking link are shown once above the tabs and apply to the
+  whole order instead of single items. Items with different dates from before are still listed separately.
+- Collective orders: handing out items moved from "Zahlungen" to its own tab "Ausgabe", which appears once
+  something is delivered and also shows who still has to pay. "Zu bestellen" is now called "Bestellliste".
+- Forum: every opening of a post counts as a view, also reloads and visitors without a login. Needs
+  `POST /forum/post/view/visitor` of the backend.
+
 ### Fixed
 - Link previews point to `www.wild-rovers.de` instead of the old `new.wild-rovers.de`.
 

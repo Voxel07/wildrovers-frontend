@@ -23,7 +23,6 @@ import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
-import LinearProgress from '@mui/material/LinearProgress';
 import Dialog from '@mui/material/Dialog';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
@@ -44,9 +43,6 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import PlaylistAddIcon from '@mui/icons-material/PlaylistAdd';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
-import LocalShippingIcon from '@mui/icons-material/LocalShipping';
-import Inventory2Icon from '@mui/icons-material/Inventory2';
-import HandshakeIcon from '@mui/icons-material/Handshake';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 
@@ -57,21 +53,17 @@ import ConfirmDialog from '../utils/ConfirmDialog';
 import useDiscardGuard from '../../hooks/useDiscardGuard';
 import OrderItemsEditor from './OrderItemsEditor';
 import OrderAddItemsDialog from './OrderAddItemsDialog';
+import { OrderHandout, OrderPayments } from './OrderMembers';
+import OrderStatusBar from './OrderStatusBar';
 import OrderDeliveredDialog, { type DeliveredChange } from './OrderDeliveredDialog';
 import OrderOrderedDialog, { type OrderedChange } from './OrderOrderedDialog';
 import { safePollLink } from '../../helper/pollForm';
 import {
   formatCents, formatPrice, groupOrderItems, handoutStatus, type ItemGroup, MAX_ORDER_ITEMS, MAX_ORDER_QUANTITY, memberSummaries, orderFromServer, orderTotals,
-  resetsPayments, seenEntries,
-  shoppingListText, toOrderPayload, validateOrder, type PaymentStatus,
+  isHandedOut, PAYMENT_LABEL, resetsPayments, seenEntries,
+  shoppingListText, toOrderPayload, validateOrder,
 } from '../../helper/orderForm';
 import { formatDate } from '../../helper/dateFormat';
-
-const PAYMENT: Record<PaymentStatus, { label: string; color: 'success' | 'warning' | 'default' }> = {
-  PAID: { label: 'Bezahlt', color: 'success' },
-  PARTIAL: { label: 'Teilweise bezahlt', color: 'warning' },
-  OPEN: { label: 'Offen', color: 'default' },
-};
 
 const dialogPaper = {
   paper: {
@@ -95,18 +87,21 @@ interface OrderWidgetProps {
   onDeleted: () => void;
 }
 
+type OrderTab = 'items' | 'list' | 'payments' | 'handout';
+
 /**
  * A collective order in a forum post: members put themselves down for items with a quantity;
- * "Zu bestellen" sums up what to order, "Zahlungen" shows who owes what. The organizer edits the
- * order, closes it, enters orders for others, marks payments, marks items as ordered at the shop
- * (with the day and an optional tracking link) and as delivered, and hands them out per member.
- * Members confirm delivered items themselves.
+ * "Bestellliste" sums up what to order, "Zahlungen" shows who owes what and "Ausgabe" (once
+ * something is delivered) who already got their items. The organizer edits the order, closes it,
+ * enters orders for others, marks payments, marks the whole order as ordered at the shop (with
+ * the day and an optional tracking link) and as delivered above the tabs, and hands the items out
+ * per member. Members confirm delivered items themselves.
  */
 export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetProps) {
   const { auth } = useAuth();
   const alerts = use(AlertsContext);
 
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState<OrderTab>('items');
   const [busy, setBusy] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -114,10 +109,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
   const [editForm, setEditForm] = useState(() => orderFromServer(order));
   const [forOtherOpen, setForOtherOpen] = useState(false);
   const [addItemsOpen, setAddItemsOpen] = useState(false);
-  /** Items ticked in the "Als bestellt markieren" dialog; null while it is closed. */
-  const [orderedDialogIds, setOrderedDialogIds] = useState<number[] | null>(null);
-  /** Items ticked in the "Als geliefert markieren" dialog; null while it is closed. */
-  const [deliveredDialogIds, setDeliveredDialogIds] = useState<number[] | null>(null);
+  const [statusDialog, setStatusDialog] = useState<'ordered' | 'delivered' | null>(null);
   /** Taking back a mark that others depend on, until the organizer confirms it. */
   const [takeBack, setTakeBack] = useState<{ title: string; message: string; run: () => void } | null>(null);
   const [requestCloseEdit, confirmCloseEdit] = useDiscardGuard(editOpen, editForm, () => setEditOpen(false));
@@ -132,6 +124,10 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
   const link = safePollLink(order.link);
   const hasPrices = order.items.some((item) => item.price != null);
   const paidMembers = members.filter((m) => m.status === 'PAID').length;
+  const anyDelivered = members.some((m) => handoutStatus(order, m.userId).delivered > 0);
+  const handedOutMembers = members.filter((m) => isHandedOut(handoutStatus(order, m.userId))).length;
+  // The tab goes away when the delivery is taken back.
+  const activeTab = tab === 'handout' && !anyDelivered ? 'items' : tab;
 
   const showError = (error: unknown) => alerts.current?.showAlert('error', extractErrorMessage(error));
 
@@ -216,12 +212,12 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
 
   const saveOrdered = async (change: OrderedChange) => {
     const saved = await setOrdered(change);
-    if (saved) setOrderedDialogIds(null);
+    if (saved) setStatusDialog(null);
     return saved;
   };
 
   const saveDelivered = async (change: DeliveredChange) => {
-    if (await setDelivered(change)) setDeliveredDialogIds(null);
+    if (await setDelivered(change)) setStatusDialog(null);
   };
 
   /** The organizer marks a member's delivered items as handed out, or takes that back. */
@@ -382,47 +378,6 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
     </Link>
   );
 
-  /** "Bestellt am 01.12.2026", the tracking link and "Geliefert am …"; the organizer clicks a mark to change it. */
-  const renderOrdered = (item: Pick<OrderItem, 'id' | 'name' | 'orderedOn' | 'trackingLink' | 'deliveredOn'>, itemIds = [item.id]) => {
-    if (!item.orderedOn) return null;
-    const tracking = safePollLink(item.trackingLink ?? null);
-    return (
-      <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, verticalAlign: 'middle' }}>
-        <Chip
-          size="small"
-          color="info"
-          variant="outlined"
-          icon={<LocalShippingIcon />}
-          label={`Bestellt am ${isoDay(item.orderedOn)}`}
-          onClick={order.canManage && !busy ? () => setOrderedDialogIds(itemIds) : undefined}
-          sx={{ height: 22, '& .MuiChip-label': { px: 0.75 } }}
-        />
-        {tracking && renderLink(tracking, `Sendung von ${item.name} verfolgen`, 'Sendung verfolgen')}
-        {item.deliveredOn ? (
-          <Chip
-            size="small"
-            color="success"
-            variant="outlined"
-            icon={<Inventory2Icon />}
-            label={`Geliefert am ${isoDay(item.deliveredOn)}`}
-            onClick={order.canManage && !busy ? () => setDeliveredDialogIds(itemIds) : undefined}
-            sx={{ height: 22, '& .MuiChip-label': { px: 0.75 } }}
-          />
-        ) : order.canManage && (
-          <Chip
-            size="small"
-            variant="outlined"
-            icon={<Inventory2Icon />}
-            label="Als geliefert markieren"
-            disabled={busy}
-            onClick={() => setDeliveredDialogIds(itemIds)}
-            sx={{ height: 22, '& .MuiChip-label': { px: 0.75 } }}
-          />
-        )}
-      </Box>
-    );
-  };
-
   /** An item without size variants: name, price and who ordered it. */
   const renderItem = (item: OrderItem) => {
     const { myQuantity } = itemState(item);
@@ -440,7 +395,6 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
               {item.quantity > 0 ? `${item.quantity}× bestellt` : 'Noch nicht bestellt'}
               {item.addedByName ? ` · von ${item.addedByName}` : ''}
             </Typography>
-            {item.orderedOn && <Box sx={{ mt: 0.5 }}>{renderOrdered(item)}</Box>}
           </Box>
           {renderStepper(item)}
         </Stack>
@@ -465,9 +419,6 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
       return itemLink && itemLink !== groupLink ? itemLink : null;
     };
     const priceText = (item: OrderItem) => (item.price != null ? formatPrice(item.price) : '–');
-    // One mark for all sizes when they were ordered together; otherwise each size shows its own.
-    const sameOrdered = new Set(items.map((item) => `${item.orderedOn ?? ''}|${item.trackingLink ?? ''}|${item.deliveredOn ?? ''}`)).size === 1;
-    const ownOrdered = (item: OrderItem) => (sameOrdered ? null : renderOrdered(item));
     return (
       <Box key={`group-${items[0].id}`} sx={{ py: 1.5 }}>
         <Stack direction="row" sx={{ alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.25 }}>
@@ -479,9 +430,6 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
           {items.length} Größen · {pieces > 0 ? `${pieces}× bestellt` : 'noch nicht bestellt'}
           {addedBy.size === 1 && items[0].addedByName ? ` · von ${items[0].addedByName}` : ''}
         </Typography>
-        {sameOrdered && items[0].orderedOn && (
-          <Box sx={{ mb: 0.5 }}>{renderOrdered({ ...items[0], name: group.name }, items.map((item) => item.id))}</Box>
-        )}
         {isPhone ? (
           <Stack divider={<Divider flexItem sx={{ borderStyle: 'dashed' }} />}>
             {group.items.map(({ item, variant }) => {
@@ -499,7 +447,6 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
                         {item.quantity > 0 ? ` · ${item.quantity}×` : ''}
                       </Box>
                       {link && <> {renderLink(link, `${item.name} im Shop öffnen`)}</>}
-                      {item.orderedOn && !sameOrdered && <> {ownOrdered(item)}</>}
                     </Typography>
                     {renderStepper(item)}
                   </Stack>
@@ -532,7 +479,6 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
                     <TableCell sx={{ fontWeight: 'bold', color: myQuantity > 0 ? 'primary.main' : 'text.primary', whiteSpace: 'nowrap' }}>
                       {variant}
                       {link && <> {renderLink(link, `${item.name} im Shop öffnen`)}</>}
-                      {item.orderedOn && !sameOrdered && <Box sx={{ mt: 0.25 }}>{ownOrdered(item)}</Box>}
                     </TableCell>
                     {!samePrice && <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{priceText(item)}</TableCell>}
                     <TableCell align="right" sx={{ color: item.quantity > 0 ? 'text.primary' : 'text.secondary' }}>
@@ -550,12 +496,9 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
     );
   };
 
-  // ── Tab "Zu bestellen": what to order ──
+  // ── Tab "Bestellliste": what to order ──
 
   const ordered = order.items.filter((item) => item.quantity > 0);
-  const notYetOrdered = ordered.filter((item) => !item.orderedOn);
-  const notYetDelivered = ordered.filter((item) => item.orderedOn && !item.deliveredOn);
-  const deliveredCount = ordered.filter((item) => item.deliveredOn).length;
   const renderShoppingList = () => (
     ordered.length === 0 ? (
       <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>Noch hat niemand etwas bestellt.</Typography>
@@ -581,25 +524,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
               {ordered.map((item) => (
                 <TableRow key={item.id}>
                   <TableCell sx={{ overflowWrap: 'break-word', wordBreak: 'break-word', hyphens: 'auto' }} lang="de">
-                    <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
-                      <Box sx={{ minWidth: 0, flex: 1 }}>
-                        {item.name}
-                        {item.orderedOn && <Box sx={{ mt: 0.25 }}>{renderOrdered(item)}</Box>}
-                      </Box>
-                      {order.canManage && !item.orderedOn && (
-                        <Tooltip title="Als bestellt markieren">
-                          <IconButton
-                            size="small"
-                            aria-label={`${item.name} als bestellt markieren`}
-                            disabled={busy}
-                            onClick={() => setOrderedDialogIds([item.id])}
-                            sx={{ color: 'text.disabled', '&:hover': { color: 'info.main' } }}
-                          >
-                            <LocalShippingIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      )}
-                    </Stack>
+                    {item.name}
                   </TableCell>
                   <TableCell align="right" sx={{ fontWeight: 'bold' }}>{item.quantity}</TableCell>
                   {hasPrices && <TableCell align="right">{item.price != null ? formatPrice(item.price) : '–'}</TableCell>}
@@ -621,117 +546,8 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
           <Typography variant="caption" color="text.secondary">
             {members.length} {members.length === 1 ? 'Person' : 'Personen'}
             {totals.missingPrices ? ' · Artikel ohne Preis sind nicht in der Summe' : ''}
-            {ordered.length > 0 ? ` · ${ordered.length - notYetOrdered.length} von ${ordered.length} Artikeln bestellt` : ''}
-            {deliveredCount > 0 ? ` · ${deliveredCount} geliefert` : ''}
           </Typography>
-          <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-            {order.canManage && (
-              <Button
-                size="small"
-                startIcon={<LocalShippingIcon />}
-                disabled={busy}
-                onClick={() => setOrderedDialogIds((notYetOrdered.length > 0 ? notYetOrdered : ordered).map((item) => item.id))}
-              >
-                {notYetOrdered.length > 0 ? 'Als bestellt markieren' : 'Bestellstatus ändern'}
-              </Button>
-            )}
-            {order.canManage && notYetDelivered.length > 0 && (
-              <Button
-                size="small"
-                startIcon={<Inventory2Icon />}
-                disabled={busy}
-                onClick={() => setDeliveredDialogIds(notYetDelivered.map((item) => item.id))}
-              >
-                Als geliefert markieren
-              </Button>
-            )}
-            <Button size="small" startIcon={<ContentCopyIcon />} onClick={handleCopyList}>Liste kopieren</Button>
-          </Stack>
-        </Stack>
-      </>
-    )
-  );
-
-  // ── Tab "Zahlungen": who owes what ──
-
-  const renderPayments = () => (
-    members.length === 0 ? (
-      <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>Noch hat niemand etwas bestellt.</Typography>
-    ) : (
-      <>
-        <Box sx={{ mb: 2 }}>
-          <Stack direction="row" sx={{ justifyContent: 'space-between', mb: 0.5, gap: 1, flexWrap: 'wrap' }}>
-            <Typography variant="body2">
-              {paidMembers} von {members.length} bezahlt
-            </Typography>
-            {totals.total > 0 && (
-              <Typography variant="body2" color="text.secondary">
-                {formatCents(totals.paid)} von {formatCents(totals.total)} · offen {formatCents(totals.open)}
-              </Typography>
-            )}
-          </Stack>
-          <LinearProgress
-            variant="determinate"
-            color="success"
-            value={totals.total > 0 ? (totals.paid / totals.total) * 100 : (paidMembers / members.length) * 100}
-            sx={{ height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.05)' }}
-          />
-        </Box>
-        <Stack divider={<Divider flexItem />}>
-          {members.map((member) => {
-            const handout = handoutStatus(order, member.userId);
-            return (
-              <Stack
-                key={member.userId}
-                direction={{ xs: 'column', sm: 'row' }}
-                spacing={1}
-                sx={{ py: 1, justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' } }}
-              >
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-                    {member.userName}{member.userId === auth.userId ? ' (du)' : ''}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                    {member.lines.map((line) => `${line.quantity}× ${line.name}`).join(', ')}
-                  </Typography>
-                </Box>
-                <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1, justifyContent: { sm: 'flex-end' } }}>
-                  {member.total > 0 && (
-                    <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
-                      {member.status === 'PARTIAL' ? `${formatCents(member.open)} offen` : formatCents(member.total)}
-                    </Typography>
-                  )}
-                  <Chip size="small" label={PAYMENT[member.status].label} color={PAYMENT[member.status].color}
-                    variant={member.status === 'OPEN' ? 'outlined' : 'filled'} />
-                  {handout.label && (
-                    <Chip size="small" variant="outlined" color={handout.label === 'Erhalten' ? 'success' : 'info'}
-                      icon={/ausgegeben/i.test(handout.label) ? <HandshakeIcon /> : <CheckCircleIcon />} label={handout.label} />
-                  )}
-                  {order.canManage && (
-                    member.status === 'PAID' ? (
-                      <Button size="small" color="inherit" disabled={busy} onClick={() => setPaid(member.userId, false)}>
-                        Zurücksetzen
-                      </Button>
-                    ) : (
-                      <Button size="small" variant="outlined" color="success" disabled={busy} onClick={() => setPaid(member.userId, true)}>
-                        Als bezahlt
-                      </Button>
-                    )
-                  )}
-                  {order.canManage && handout.waiting > 0 && (
-                    <Button size="small" variant="outlined" color="info" disabled={busy} onClick={() => setHandout(member.userId, true)}>
-                      Als ausgegeben
-                    </Button>
-                  )}
-                  {order.canManage && handout.waiting === 0 && handout.handedOut > 0 && (
-                    <Button size="small" color="inherit" disabled={busy} onClick={() => setHandout(member.userId, false)}>
-                      Ausgabe zurücknehmen
-                    </Button>
-                  )}
-                </Stack>
-              </Stack>
-            );
-          })}
+          <Button size="small" startIcon={<ContentCopyIcon />} onClick={handleCopyList}>Liste kopieren</Button>
         </Stack>
       </>
     )
@@ -783,14 +599,22 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
             </Link>
           )}
 
-          <Tabs value={tab} onChange={(_, value: number) => setTab(value)} variant="scrollable" allowScrollButtonsMobile
+          <OrderStatusBar
+            order={order}
+            busy={busy}
+            onEditOrdered={() => setStatusDialog('ordered')}
+            onEditDelivered={() => setStatusDialog('delivered')}
+          />
+
+          <Tabs value={activeTab} onChange={(_, value: OrderTab) => setTab(value)} variant="scrollable" allowScrollButtonsMobile
             sx={{ borderBottom: 1, borderColor: 'divider', mb: 1 }}>
-            <Tab label="Artikel" />
-            <Tab label={`Zu bestellen (${totals.pieces})`} />
-            <Tab label={`Zahlungen (${paidMembers}/${members.length})`} />
+            <Tab value="items" label="Artikel" />
+            <Tab value="list" label={`Bestellliste (${totals.pieces})`} />
+            <Tab value="payments" label={`Zahlungen (${paidMembers}/${members.length})`} />
+            {anyDelivered && <Tab value="handout" label={`Ausgabe (${handedOutMembers}/${members.length})`} />}
           </Tabs>
 
-          {tab === 0 && (
+          {activeTab === 'items' && (
             <>
               <Stack divider={<Divider flexItem />}>
                 {groups.map(renderGroup)}
@@ -799,7 +623,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
               <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                 <Typography variant="body2" color="text.secondary">
                   {me
-                    ? <>Deine Bestellung: {me.pieces} Stück{me.total > 0 ? ` · ${formatCents(me.total)}` : ''} · {PAYMENT[me.status].label}{myHandout?.label ? ` · ${myHandout.label}` : ''}</>
+                    ? <>Deine Bestellung: {me.pieces} Stück{me.total > 0 ? ` · ${formatCents(me.total)}` : ''} · {PAYMENT_LABEL[me.status]}{myHandout?.label ? ` · ${myHandout.label}` : ''}</>
                     : order.canJoin ? 'Trag dich mit + bei den Artikeln ein, die du haben möchtest.' : 'Du hast nichts bestellt.'}
                 </Typography>
                 <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
@@ -828,8 +652,13 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
               </Stack>
             </>
           )}
-          {tab === 1 && renderShoppingList()}
-          {tab === 2 && renderPayments()}
+          {activeTab === 'list' && renderShoppingList()}
+          {activeTab === 'payments' && (
+            <OrderPayments order={order} members={members} userId={auth.userId} busy={busy} totals={totals} onPaid={setPaid} />
+          )}
+          {activeTab === 'handout' && (
+            <OrderHandout order={order} members={members} userId={auth.userId} busy={busy} onHandout={setHandout} />
+          )}
         </CardContent>
       </Card>
 
@@ -892,12 +721,11 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
         />
       )}
 
-      {orderedDialogIds && (
+      {statusDialog === 'ordered' && (
         <OrderOrderedDialog
           order={order}
-          initialItemIds={orderedDialogIds}
           busy={busy}
-          onCancel={() => setOrderedDialogIds(null)}
+          onCancel={() => setStatusDialog(null)}
           onInvalid={(message) => alerts.current?.showAlert('warning', message)}
           onSave={async (change) => {
             const lost = !change.ordered && order.items.some((item) => change.itemIds.includes(item.id) && item.deliveredOn);
@@ -912,12 +740,11 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
         />
       )}
 
-      {deliveredDialogIds && (
+      {statusDialog === 'delivered' && (
         <OrderDeliveredDialog
           order={order}
-          initialItemIds={deliveredDialogIds}
           busy={busy}
-          onCancel={() => setDeliveredDialogIds(null)}
+          onCancel={() => setStatusDialog(null)}
           onInvalid={(message) => alerts.current?.showAlert('warning', message)}
           onSave={(change) => {
             const lost = !change.delivered && order.items.some((item) => change.itemIds.includes(item.id)
