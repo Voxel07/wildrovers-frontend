@@ -4,6 +4,7 @@ import { DateField } from '../../components/utils/DateFields';
 import useAuth from '../../context/useAuth';
 import api, { extractErrorMessage } from '../../helper/api';
 import { authorName, isModerator } from '../../helper/converter';
+import { appConfig } from '../../helper/config';
 import type { GalleryEntry } from '../../types';
 
 // Material UI
@@ -130,7 +131,7 @@ export default function Gallery() {
   const currentUsername = auth?.user;
   const isTeamMember = isLoggedIn && ['Frischling', 'Mitglied', 'Vorstand', 'Admin'].includes(auth.roles ?? '');
 
-  const proxyUrl = import.meta.env.VITE_IMMICH_PROXY_URL || "";
+  const proxyUrl = appConfig.immichProxyUrl || "";
   const [showUpload, setShowUpload] = useState(false);
   // The Immich upload link is only handed out to team members by the backend.
   const [dropUrl, setDropUrl] = useState<string | null>(null);

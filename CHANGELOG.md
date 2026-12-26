@@ -5,6 +5,18 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
+## [0.5.2] 26.12.2026
+
+### Changed
+- Forum: a post shows at once and its answers follow without blocking the page. Typing a reply no longer redraws
+  all answers.
+- The code for the date pickers loads only on pages that have one.
+
+### Fixed
+- The footer no longer jumps while a page is loading.
+- Changed settings of the container (`VITE_*`) reach returning visitors on their next visit. They were written into
+  JavaScript files that browsers keep for good; now they are in `index.html`. The variables stay the same.
+
 ## [0.5.1] 24.12.2026
 
 ### Changed

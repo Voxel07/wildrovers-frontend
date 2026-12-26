@@ -1,4 +1,5 @@
 import axios, { isAxiosError, type AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
+import { appConfig } from './config';
 
 declare module 'axios' {
   interface AxiosRequestConfig {
@@ -48,7 +49,7 @@ interface AuthBroadcast {
  * requests carry the cookies (withCredentials). Mutating requests also send the
  * X-Requested-With header the backend requires as CSRF protection.
  */
-export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+export const API_BASE = appConfig.apiUrl || 'http://localhost:8080';
 
 /** Absolute URL for a backend path such as a photo URL returned by the API. */
 export function apiUrl(path: string | null | undefined): string | undefined {

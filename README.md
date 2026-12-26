@@ -129,7 +129,9 @@ bun run dev              # http://localhost:5173
 ## Deployment
 
 The `Dockerfile` builds the app with Bun and serves it with nginx. The configuration values are
-baked in as placeholders at build time and replaced from environment variables when the container
-starts (`entrypoint.sh`), so one image works for every environment. The GitHub workflow
+placeholders in a `<meta name="app-config">` tag of `index.html`, replaced from environment variables when
+the container starts (`entrypoint.sh`), so one image works for every environment. Code reads them from
+`src/helper/config.ts`, not from `import.meta.env`: browsers keep the JavaScript files for good, but check
+`index.html` on every visit, so a changed value reaches everyone on their next visit. The GitHub workflow
 `build-frontend.yml` builds the image when a tag points to a commit on `master`; a tag on any other
 commit fails the workflow.

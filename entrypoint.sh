@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-echo "Substituting environment variables in built JS files..."
+echo "Substituting environment variables in index.html..."
 
 CSP_FRAME_SOURCES="${CSP_FRAME_SOURCES}"
 if ! printf '%s' "$CSP_FRAME_SOURCES" | grep -Eq '^https://[A-Za-z0-9._:-]+( https://[A-Za-z0-9._:-]+)*$'; then
@@ -42,25 +42,32 @@ if ! printf '%s' "$CSP_CONNECT_SOURCES" | grep -Eq '^(https?://[A-Za-z0-9._:-]+)
 fi
 sed -i "s|PLACEHOLDER_CSP_CONNECT_SOURCES|${CSP_CONNECT_SOURCES}|g" /etc/nginx/conf.d/default.conf
 
-for file in /usr/share/nginx/html/assets/*.js; do
-  if [ -f "$file" ]; then
-    echo "Processing $file..."
-    sed -i "s|PLACEHOLDER_VITE_API_URL|${VITE_API_URL}|g" "$file"
-    sed -i "s|PLACEHOLDER_VITE_OIDC_AUTHORITY|${VITE_OIDC_AUTHORITY}|g" "$file"
-    sed -i "s|PLACEHOLDER_VITE_OIDC_CLIENT_ID|${VITE_OIDC_CLIENT_ID}|g" "$file"
-    sed -i "s|PLACEHOLDER_VITE_OIDC_REDIRECT_URI|${VITE_OIDC_REDIRECT_URI}|g" "$file"
-    sed -i "s|PLACEHOLDER_VITE_IMMICH_PROXY_URL|${VITE_IMMICH_PROXY_URL}|g" "$file"
-    sed -i "s|PLACEHOLDER_VITE_IMMICH_KIOSK_URL|${VITE_IMMICH_KIOSK_URL}|g" "$file"
-    sed -i "s|PLACEHOLDER_VITE_OPENOBSERVE_SITE|${VITE_OPENOBSERVE_SITE}|g" "$file"
-    sed -i "s|PLACEHOLDER_VITE_OPENOBSERVE_RUM_KEY|${VITE_OPENOBSERVE_RUM_KEY}|g" "$file"
-    sed -i "s|PLACEHOLDER_VITE_OPENOBSERVE_APP_ID|${VITE_OPENOBSERVE_APP_ID}|g" "$file"
-    sed -i "s|PLACEHOLDER_VITE_OPENOBSERVE_ORG|${VITE_OPENOBSERVE_ORG}|g" "$file"
-    sed -i "s|PLACEHOLDER_VITE_OPENOBSERVE_INSECURE_HTTP|${VITE_OPENOBSERVE_INSECURE_HTTP}|g" "$file"
-    sed -i "s|PLACEHOLDER_VITE_OPENOBSERVE_ENABLED|${VITE_OPENOBSERVE_ENABLED}|g" "$file"
-  fi
+# The settings live in the meta tag of index.html (src/helper/config.ts), never in /assets: browsers keep
+# those files for good and would miss a changed setting. The page is rewritten in place: the user of this
+# image may change the file but not create one next to it, as sed -i does.
+page="$(cat /usr/share/nginx/html/index.html)"
+for name in \
+  VITE_API_URL \
+  VITE_OIDC_AUTHORITY \
+  VITE_OIDC_CLIENT_ID \
+  VITE_OIDC_REDIRECT_URI \
+  VITE_IMMICH_PROXY_URL \
+  VITE_IMMICH_KIOSK_URL \
+  VITE_OPENOBSERVE_SITE \
+  VITE_OPENOBSERVE_RUM_KEY \
+  VITE_OPENOBSERVE_APP_ID \
+  VITE_OPENOBSERVE_ORG \
+  VITE_OPENOBSERVE_INSECURE_HTTP \
+  VITE_OPENOBSERVE_ENABLED
+do
+  eval "value=\${$name}"
+  # Escaped twice: for the HTML attribute, then for the replacement side of sed.
+  value="$(printf '%s' "$value" | sed -e 's/&/\&amp;/g' -e 's/"/\&quot;/g' -e 's/</\&lt;/g' | sed -e 's/[\\&|]/\\&/g')"
+  page="$(printf '%s\n' "$page" | sed "s|PLACEHOLDER_${name}\"|${value}\"|g")"
 done
+printf '%s\n' "$page" > /usr/share/nginx/html/index.html
 
-# JavaScript gets its runtime configuration above. Compress the final bytes once.
+# Compress the static files once.
 for file in /usr/share/nginx/html/assets/*.js /usr/share/nginx/html/assets/*.css; do
   if [ -f "$file" ]; then
     gzip -6 -c < "$file" > "$file.gz"

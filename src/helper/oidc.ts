@@ -1,3 +1,5 @@
+import { appConfig } from './config';
+
 // Authentik login, browser half. The browser only runs the authorization request
 // (PKCE + state); the backend exchanges the code and keeps every token.
 
@@ -24,7 +26,7 @@ async function generateCodeChallenge(verifier: string): Promise<string> {
 }
 
 const getOidcConfig = () => {
-  const authority = import.meta.env.VITE_OIDC_AUTHORITY || 'http://localhost:9000/application/o/wildrovers/';
+  const authority = appConfig.oidcAuthority || 'http://localhost:9000/application/o/wildrovers/';
   let origin = 'http://localhost:9000';
   try {
     origin = new URL(authority).origin;
@@ -32,8 +34,8 @@ const getOidcConfig = () => {
     console.error("Invalid OIDC authority URL", e);
   }
   return {
-    clientId: import.meta.env.VITE_OIDC_CLIENT_ID || 'wildrovers-backend',
-    redirectUri: import.meta.env.VITE_OIDC_REDIRECT_URI || 'http://localhost:5173/Login',
+    clientId: appConfig.oidcClientId || 'wildrovers-backend',
+    redirectUri: appConfig.oidcRedirectUri || 'http://localhost:5173/Login',
     authorizeUrl: `${origin}/application/o/authorize/`,
   };
 };

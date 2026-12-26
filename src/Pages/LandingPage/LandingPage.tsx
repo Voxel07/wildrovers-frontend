@@ -25,6 +25,7 @@ import TsatLogo from '../../images/TSAT_small.webp';
 import LegionLogo from '../../images/Legion1_small.webp';
 import RoversLogo from '../../images/WRW_small.webp';
 import { formatDateTime } from '../../helper/dateFormat';
+import { appConfig } from '../../helper/config';
 
 interface TeamCardProps {
   primaryText: string;
@@ -126,7 +127,7 @@ export default function LandingPage() {
 
   const formatDate = (dateStr: string | null | undefined) => (dateStr ? `${formatDateTime(dateStr)} Uhr` : '');
 
-  const kioskUrl = import.meta.env.VITE_IMMICH_KIOSK_URL || "https://kiosk.wild-rovers.de";
+  const kioskUrl = appConfig.immichKioskUrl || "https://kiosk.wild-rovers.de";
 
   return (
     <Box sx={{ bgcolor: 'background.default', minHeight: '100vh', overflowX: 'hidden' }}>

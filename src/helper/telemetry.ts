@@ -1,3 +1,5 @@
+import { appConfig } from './config';
+
 // Small helpers that every page may import. The OpenObserve SDKs live in telemetrySdk.ts and
 // are loaded only after the visitor agreed to monitoring, once the page is idle.
 
@@ -60,25 +62,22 @@ export function isSensitiveRoute(pathname: string | null | undefined): boolean {
 }
 
 function config(): TelemetryConfig {
-  const env = import.meta.env;
   return {
-    site: env.VITE_OPENOBSERVE_SITE,
-    clientToken: env.VITE_OPENOBSERVE_RUM_KEY,
-    appId: env.VITE_OPENOBSERVE_APP_ID || 'wildrovers-frontend',
-    org: env.VITE_OPENOBSERVE_ORG || 'default',
+    site: appConfig.openobserveSite,
+    clientToken: appConfig.openobserveRumKey,
+    appId: appConfig.openobserveAppId || 'wildrovers-frontend',
+    org: appConfig.openobserveOrg || 'default',
     // Browsers block http:// requests from an https:// page (mixed content), so plain HTTP is
     // only ever used for a page that is itself served over HTTP (local development).
-    insecure: env.VITE_OPENOBSERVE_INSECURE_HTTP === 'true' && window.location.protocol !== 'https:',
-    enabled: env.VITE_OPENOBSERVE_ENABLED !== 'false',
+    insecure: appConfig.openobserveInsecureHttp === 'true' && window.location.protocol !== 'https:',
+    enabled: appConfig.openobserveEnabled !== 'false',
   };
 }
 
 /** Whether this deployment has monitoring at all (only then is consent asked for). */
 export function isTelemetryConfigured(): boolean {
   const c = config();
-  // Unreplaced container placeholders count as "not configured".
-  const set = (v: string | undefined) => Boolean(v) && !String(v).startsWith('PLACEHOLDER_');
-  return c.enabled && set(c.site) && set(c.clientToken);
+  return c.enabled && Boolean(c.site) && Boolean(c.clientToken);
 }
 
 export function getTelemetryConsent(): string | null {
