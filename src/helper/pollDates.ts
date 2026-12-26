@@ -20,13 +20,12 @@ export interface DateOptionPattern {
   startDate: string | null | undefined;
   /** date-fns day numbers (0 = Sunday) */
   weekdays: number[] | null | undefined;
-  lengthDays?: number | string;
-  everyWeeks?: number | string;
+  lengthDays?: number;
+  everyWeeks?: number;
   endMode?: 'count' | 'until';
-  count?: number | string;
+  count?: number;
   /** yyyy-MM-dd */
   untilDate?: string | null;
-  limit?: number;
 }
 
 export interface GeneratedDateOption {
@@ -82,7 +81,7 @@ export function formatDateOptionLabel(optionDate: string | null | undefined, opt
  * produced at least one option) or, with `endMode: 'until'`, with the last option that starts on
  * or before `untilDate`.
  *
- * @returns options sorted by date; `truncated` is true if the result was cut at `limit`
+ * @returns options sorted by date; `truncated` is true if the result was cut at MAX_POLL_OPTIONS
  */
 export function generateDateOptions({
   startDate,
@@ -92,13 +91,9 @@ export function generateDateOptions({
   endMode = 'count',
   count = 1,
   untilDate,
-  limit = MAX_POLL_OPTIONS,
 }: DateOptionPattern): { options: GeneratedDateOption[]; truncated: boolean } {
   const start = parseIsoDate(startDate);
   const until = endMode === 'until' ? parseIsoDate(untilDate) : null;
-  const length = Math.max(1, Math.floor(Number(lengthDays) || 1));
-  const step = Math.max(1, Math.floor(Number(everyWeeks) || 1));
-  const repetitions = Math.max(1, Math.floor(Number(count) || 1));
   if (!start || !weekdays?.length || (endMode === 'until' && (!until || isBefore(until, start)))) {
     return { options: [], truncated: false };
   }
@@ -108,7 +103,7 @@ export function generateDateOptions({
   const options: GeneratedDateOption[] = [];
   let producedWeeks = 0;
 
-  for (let week = 0; week < MAX_WEEKS; week += step) {
+  for (let week = 0; week < MAX_WEEKS; week += everyWeeks) {
     const weekStart = addWeeks(firstWeek, week);
     if (until && isAfter(weekStart, until)) break;
     let producedThisWeek = false;
@@ -116,16 +111,16 @@ export function generateDateOptions({
       const day = addDays(weekStart, offset);
       if (isBefore(day, start)) continue;
       if (until && isAfter(day, until)) break;
-      if (options.length >= limit) {
+      if (options.length >= MAX_POLL_OPTIONS) {
         return { options, truncated: true };
       }
       const optionDate = toIsoDate(day);
-      const optionEndDate = length > 1 ? toIsoDate(addDays(day, length - 1)) : null;
+      const optionEndDate = lengthDays > 1 ? toIsoDate(addDays(day, lengthDays - 1)) : null;
       options.push({ optionDate, optionEndDate, optionText: formatDateOptionLabel(optionDate, optionEndDate) });
       producedThisWeek = true;
     }
     if (producedThisWeek) producedWeeks += 1;
-    if (endMode !== 'until' && producedWeeks >= repetitions) break;
+    if (endMode !== 'until' && producedWeeks >= count) break;
   }
   return { options, truncated: false };
 }

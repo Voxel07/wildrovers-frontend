@@ -43,8 +43,6 @@ import { AlertsManager, AlertsContext, type AlertsHandle } from './components/ut
 import MonitoringConsent from './components/utils/MonitoringConsent';
 import PageErrorBoundary from './components/utils/PageErrorBoundary';
 
-const AUTHENTICATED_ROLES = ["Besucher", "Frischling", "Mitglied", "Vorstand", "Admin"];
-
 function App() {
   const location = useLocation();
 
@@ -94,10 +92,6 @@ function App() {
                 <Route path="events" element={<Events />} />
                 <Route path="team" element={<Team />} />
 
-                <Route path="*" element={<Navigate to="/404" replace />} /> {/*Redirect any invalide url to home */}
-
-                {/*Member Routes */}
-                {/* <Route element={<RequireAuth allowedRoles={[ROLES.Admin, ROLES.User]} />}> */}
                 <Route path="Forum">
                   <Route index element={<Forum />} />
                   <Route path="Category/:id/*" element={<Categories />} />
@@ -106,21 +100,24 @@ function App() {
                   <Route path="Suche" element={<ForumSearch />} />
                 </Route>
 
-                <Route element={<RequireAuth allowedRoles={AUTHENTICATED_ROLES} />}>
+                {/* Any account */}
+                <Route element={<RequireAuth minRole="Besucher" />}>
                   <Route path="Profil" element={<Profile />} />
                   <Route path="Forum/Topic/:id/neu" element={<TextEditor />} />
-                  <Route path="Forum/Texteditor" element={<TextEditor />} />
                 </Route>
 
-                {/*Admin Routes */}
-                <Route element={<RequireAuth allowedRoles={["Frischling", "Mitglied", "Vorstand", "Admin"]} />}>
+                {/* Team members */}
+                <Route element={<RequireAuth minRole="Frischling" />}>
                   <Route path='Regeln' element={<Rules />} />
                   <Route path="inventar" element={<InventoryPage />} />
                   <Route path="events/:eventId/packliste" element={<EventPackingPage />} />
                 </Route>
-                <Route element={<RequireAuth allowedRoles={["Vorstand", "Admin"]} />}>
+                {/* Board */}
+                <Route element={<RequireAuth minRole="Vorstand" />}>
                   <Route path='/Admin/UserManagement' element={<UserManagement />} />
                 </Route>
+
+                <Route path="*" element={<Navigate to="/404" replace />} />
               </Routes>
               </Suspense>
               </PageErrorBoundary>

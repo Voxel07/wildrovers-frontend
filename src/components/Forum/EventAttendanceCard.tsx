@@ -29,8 +29,6 @@ const ANSWERS: ReadonlyArray<{ status: AttendanceStatus; label: string; action: 
 
 interface EventAttendanceCardProps {
   event: WrEvent;
-  /** Signed-in user name, to find the reader's own answer. */
-  userName: string | null;
   isLoggedIn: boolean;
   /** Team members see names and the packing list; others only counts. */
   isTeamMember: boolean;
@@ -41,12 +39,11 @@ interface EventAttendanceCardProps {
  * The event linked to a forum post, with its RSVP. The three answers are real buttons
  * (keyboard, screen readers) that say which one is the reader's, in text as well as colour.
  */
-export default function EventAttendanceCard({ event, userName, isLoggedIn, isTeamMember, onRespond }: EventAttendanceCardProps) {
+export default function EventAttendanceCard({ event, isLoggedIn, isTeamMember, onRespond }: EventAttendanceCardProps) {
   const theme = useTheme();
   const [expanded, setExpanded] = useState(true);
   const attendances = event.attendances ?? [];
-  const myStatus = (attendances.find(a => a.userName === userName)?.status as AttendanceStatus | undefined)
-    ?? event.myAttendanceStatus ?? undefined;
+  const myStatus = event.myAttendanceStatus;
   // Over: members can no longer answer; Vorstand/Admin change participants on the events page.
   const passed = eventHasPassed(event);
   const canRespond = isLoggedIn && !passed;
@@ -99,7 +96,7 @@ export default function EventAttendanceCard({ event, userName, isLoggedIn, isTea
               const mine = myStatus === answer.status;
               const main = theme.palette[answer.color].main;
               const names = attendances.filter(a => a.status === answer.status).map(a => a.userName);
-              const count = event.attendanceCounts?.[answer.status] ?? names.length;
+              const count = names.length;
               const body = (
                 <>
                   {/* spans: a button may only hold inline content */}

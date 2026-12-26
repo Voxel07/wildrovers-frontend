@@ -10,25 +10,19 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 
 import OrderItemRows from './OrderItemRows';
+import { dialogPaper } from './dialogPaper';
 import useDiscardGuard from '../../hooks/useDiscardGuard';
-import { linkValue } from '../../helper/pollForm';
 import type { CollectiveOrder } from '../../types';
 import {
-  linkError, makeOrderItem, MAX_ORDER_ITEMS, ORDER_ITEM_NAME_MAX, parsePrice, type OrderItemForm,
+  itemError, itemPayload, makeOrderItem, MAX_ORDER_ITEMS, type OrderItemForm,
 } from '../../helper/orderForm';
-
-const dialogPaper = {
-  paper: {
-    sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.08)', borderRadius: { xs: 0, sm: 2 } },
-  },
-};
 
 interface OrderAddItemsDialogProps {
   order: CollectiveOrder;
   busy: boolean;
   onCancel: () => void;
-  /** Items to append; resolves to true when saved. */
-  onSave: (items: Array<{ name: string; price: number | null; link: string | null }>) => Promise<boolean>;
+  /** Items to append. */
+  onSave: (items: Array<{ name: string; price: number | null; link: string | null }>) => void;
   /** Shows a validation message. */
   onInvalid: (message: string) => void;
 }
@@ -41,24 +35,20 @@ export default function OrderAddItemsDialog({ order, busy, onCancel, onSave, onI
   const remaining = Math.max(0, MAX_ORDER_ITEMS - order.items.length);
   const filled = items.filter((item) => item.name.trim() !== '');
 
-  const save = async () => {
+  const save = () => {
     const existing = new Set(order.items.map((item) => item.name.trim().toLowerCase()));
     if (filled.length === 0) return onInvalid('Bitte gib mindestens einen Artikel ein.');
     if (filled.length > remaining) return onInvalid(`Es können nur noch ${remaining} Artikel hinzugefügt werden.`);
     const seen = new Set<string>();
     for (const item of filled) {
       const name = item.name.trim();
-      if (name.length > ORDER_ITEM_NAME_MAX) return onInvalid(`Ein Artikelname darf höchstens ${ORDER_ITEM_NAME_MAX} Zeichen lang sein.`);
       if (existing.has(name.toLowerCase())) return onInvalid(`„${name}“ gibt es schon in dieser Sammelbestellung.`);
       if (seen.has(name.toLowerCase())) return onInvalid(`„${name}“ steht doppelt in der Liste.`);
       seen.add(name.toLowerCase());
-      if (Number.isNaN(parsePrice(item.price))) return onInvalid(`Ungültiger Preis bei „${name}“ (z. B. 12,50).`);
-      const itemLinkError = linkError(item.link, name);
-      if (itemLinkError) return onInvalid(itemLinkError);
+      const error = itemError(item);
+      if (error) return onInvalid(error);
     }
-    await onSave(filled.map((item) => ({
-      name: item.name.trim(), price: parsePrice(item.price), link: linkValue(item.link),
-    })));
+    onSave(filled.map(itemPayload));
   };
 
   return (

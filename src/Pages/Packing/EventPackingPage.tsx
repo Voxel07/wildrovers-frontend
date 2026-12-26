@@ -1,9 +1,5 @@
-import { Fragment, use, useCallback, useEffect, useState, type FormEvent } from 'react';
-import {
-  Alert, Box, Button, Checkbox, CircularProgress, Container, Dialog, DialogActions,
-  DialogContent, DialogTitle, Link as MuiLink, ListSubheader, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  TextField, Typography,
-} from '@mui/material';
+import { use, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Alert, Box, Button, CircularProgress, Container, Dialog, DialogActions, DialogContent, DialogTitle, Link as MuiLink, ListSubheader, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -14,11 +10,10 @@ import { AlertsContext } from '../../components/utils/AlertsManager';
 import ConfirmDialog from '../../components/utils/ConfirmDialog';
 import useAuth from '../../context/useAuth';
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
-import type {
-  AttachedPackingList, EventPackingItem, EventPackingList, InventoryItem, PackingCheck, PackingOffer, PackingListFields, PackingOfferInput, PackingTemplate,
-} from '../../helper/packing';
+import type { AttachedPackingList, EventPackingItem, EventPackingList, InventoryItem, PackingCheck, PackingOffer, PackingListFields, PackingOfferInput, PackingTemplate } from '../../helper/packing';
 import { losesPledges, TemplateForm } from './PackingForms';
 import { packingMatches } from '../../helper/packing';
+import PackingItemTable from './PackingItemTable';
 
 interface ContributionEditor {
   itemId: number;
@@ -170,21 +165,28 @@ function EventPacking({ eventId }: { eventId: string }) {
     return () => request.abort();
   }, [load]);
 
+  /** Runs a change with the buttons disabled and reports its failure. */
+  async function mutate(change: () => Promise<void>, reloadOnConflict = false) {
+    setBusy(true);
+    try {
+      await change();
+    } catch (err) {
+      alerts.current?.showAlert('error', extractErrorMessage(err));
+      if (reloadOnConflict && getErrorStatus(err) === 409) await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function attach(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!templateId) return;
-    setBusy(true);
-    try {
+    await mutate(async () => {
       const { data } = await api.post<EventPackingList>(url, { templateId });
       setList(data);
       setTemplateId('');
       await load();
-    } catch (err) {
-      alerts.current?.showAlert('error', extractErrorMessage(err));
-      if (getErrorStatus(err) === 409) await load();
-    } finally {
-      setBusy(false);
-    }
+    }, true);
   }
 
   async function saveList(listId: number, fields: PackingListFields) {
@@ -209,58 +211,37 @@ function EventPacking({ eventId }: { eventId: string }) {
 
   async function detachList(attached: AttachedPackingList) {
     setListToDetach(null);
-    setBusy(true);
-    try {
+    await mutate(async () => {
       await api.delete(`${url}/lists/${attached.id}`);
       await load();
-    } catch (err) {
-      alerts.current?.showAlert('error', extractErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function saveCheck(item: EventPackingItem, check: PackingCheck) {
-    setBusy(true);
-    try {
+    await mutate(async () => {
       const { data } = await api.put<EventPackingList>(`${url}/items/${item.id}`, check);
       setList(data);
       setEditor(null);
-    } catch (err) {
-      alerts.current?.showAlert('error', extractErrorMessage(err));
-      if (getErrorStatus(err) === 409) await load();
-    } finally {
-      setBusy(false);
-    }
+    }, true);
   }
 
   async function saveOffer(fields: PackingOfferInput) {
     if (!offerEditor) return;
-    setBusy(true);
-    try {
+    await mutate(async () => {
       const { data } = offerEditor.offer
         ? await api.put<EventPackingList>(`${url}/offers/${offerEditor.offer.id}`, fields)
         : await api.post<EventPackingList>(`${url}/offers`, fields);
       setList(data);
       setOfferEditor(null);
-    } catch (err) {
-      alerts.current?.showAlert('error', extractErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function removeOffer(offer: PackingOffer) {
     setOfferToRemove(null);
-    setBusy(true);
-    try {
+    await mutate(async () => {
       const { data } = await api.delete<EventPackingList>(`${url}/offers/${offer.id}`);
       setList(data);
-    } catch (err) {
-      alerts.current?.showAlert('error', extractErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   const editingItem = editor && list
@@ -278,106 +259,6 @@ function EventPacking({ eventId }: { eventId: string }) {
   const attachableSets = available(assemblies, false);
 
   const offers = list?.offers.filter(offer => packingMatches(query, offer.name, offer.category, offer.member, offer.details)) ?? [];
-
-  function renderItems(items: EventPackingItem[], label: string) {
-    const visible = items.filter(item => packingMatches(query, item.name, item.category ?? item.inventoryCategory,
-      item.storageLocation, ...item.contributions.map(entry => entry.member)));
-    return (
-      <TableContainer component={Paper} variant="outlined">
-        <Table size="small" aria-label={label}>
-          <TableHead sx={{ bgcolor: 'action.hover' }}>
-            <TableRow>
-              <TableCell>Gegenstand</TableCell>
-              <TableCell>Kategorie</TableCell>
-              <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>Gepackt</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {visible.map(item => {
-              const packed = item.contributions.reduce((sum, entry) => sum + entry.packedQuantity, 0);
-              const pledged = item.contributions.reduce((sum, entry) => sum + entry.quantity, 0);
-              const myOwn = item.contributions.some(entry => entry.mine && !entry.fromInventory);
-              const myInventory = item.contributions.some(entry => entry.mine && entry.fromInventory);
-              const open = item.shared && expandedItem === item.id;
-              return (
-                <Fragment key={item.id}>
-                  <TableRow hover>
-                    <TableCell component="th" scope="row">
-                      {item.shared ? (
-                        <Button size="small" aria-expanded={open} onClick={() => setExpandedItem(open ? null : item.id)}
-                          sx={{ p: 0, textAlign: 'left', justifyContent: 'flex-start', textTransform: 'none', lineHeight: 1.4 }}>
-                          {item.name}
-                        </Button>
-                      ) : <Typography variant="body2">{item.name}</Typography>}
-                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                        {item.shared ? 'Team' : 'Pro Person'}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>{item.category ?? item.inventoryCategory ?? '—'}</TableCell>
-                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                      {item.shared ? (
-                        <>
-                          {packed} / {item.quantity}
-                          {pledged > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                            {pledged} zugesagt
-                          </Typography>}
-                        </>
-                      ) : (
-                        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'flex-end' }}>
-                          <Typography variant="body2">{item.quantity} ×</Typography>
-                          <Checkbox size="small" checked={item.checked} disabled={busy || loading}
-                            slotProps={{ input: { 'aria-label': item.name + ' gepackt' } }}
-                            onChange={event => {
-                              const quantity = event.target.checked ? item.quantity : 0;
-                              void saveCheck(item, { quantity, packedQuantity: quantity, fromInventory: false });
-                            }} />
-                        </Stack>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                  {open && (
-                    <TableRow>
-                      <TableCell colSpan={3} sx={{ bgcolor: 'action.hover', py: 1.25 }}>
-                        <Stack spacing={0.75} sx={{ overflowWrap: 'anywhere' }}>
-                          {item.storageLocation && (
-                            <Typography variant="body2" color="text.secondary">
-                              {item.storageLocation} · {item.inventoryQuantity} Stück im Teaminventar
-                            </Typography>
-                          )}
-                          {item.contributions.length > 0 && (
-                            <Box component="ul" sx={{ my: 0, pl: 2.5 }}>
-                              {item.contributions.map(entry => (
-                                <Typography component="li" variant="body2" key={entry.member + '-' + entry.fromInventory}>
-                                  {entry.mine ? 'Du' : entry.member} · {entry.fromInventory ? 'Teaminventar' : 'eigenes Material'} · {entry.packedQuantity}/{entry.quantity} gepackt
-                                </Typography>
-                              ))}
-                            </Box>
-                          )}
-                          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-                            <Button size="small" variant="outlined" disabled={busy || loading || (pledged >= item.quantity && !myOwn)}
-                              onClick={() => setEditor({ itemId: item.id, fromInventory: false })}>
-                              {myOwn ? 'Eigenen Beitrag bearbeiten' : 'Eigenes Material zusagen'}
-                            </Button>
-                            {(item.storageLocation || myInventory) && (
-                              <Button size="small" variant="outlined" disabled={busy || loading || (pledged >= item.quantity && !myInventory)}
-                                onClick={() => setEditor({ itemId: item.id, fromInventory: true })}>
-                                {myInventory ? 'Inventarbeitrag bearbeiten' : 'Teaminventar zusagen'}
-                              </Button>
-                            )}
-                          </Stack>
-                        </Stack>
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </Fragment>
-              );
-            })}
-            {visible.length === 0 && <TableRow><TableCell colSpan={3}>Keine passenden Gegenstände.</TableCell></TableRow>}
-          </TableBody>
-        </Table>
-      </TableContainer>
-    );
-  }
 
   return (
     <Container maxWidth="lg" sx={{ py: { xs: 2, md: 4 } }}>
@@ -401,7 +282,12 @@ function EventPacking({ eventId }: { eventId: string }) {
                 {list.standardName ? 'Vorlagen verwalten' : 'Vorlage anlegen'}
               </Button>
             </Stack>
-            {list.standardName ? renderItems(list.standardItems, 'Standard-Packliste') : (
+            {list.standardName ? (
+              <PackingItemTable items={list.standardItems} label={'Standard-Packliste'} query={query} disabled={busy || loading}
+                expandedItem={expandedItem} onExpand={setExpandedItem}
+                onCheck={(item, check) => void saveCheck(item, check)}
+                onContribute={(itemId, fromInventory) => setEditor({ itemId, fromInventory })} />
+            ) : (
               <Typography color="text.secondary">
                 Für diesen Eventnamen gibt es noch keine Vorlage. Eine Vorlage mit dem Namen des Events gilt automatisch;
                 andere Listen kannst du unter „Weitere Packlisten“ hinzufügen.
@@ -440,7 +326,10 @@ function EventPacking({ eventId }: { eventId: string }) {
                     </Stack>
                   )}
                 </Stack>
-                {renderItems(attached.items, attached.name)}
+                <PackingItemTable items={attached.items} label={attached.name} query={query} disabled={busy || loading}
+                expandedItem={expandedItem} onExpand={setExpandedItem}
+                onCheck={(item, check) => void saveCheck(item, check)}
+                onContribute={(itemId, fromInventory) => setEditor({ itemId, fromInventory })} />
               </Stack>
             ))}
             {list.canAttach && (attachableTemplates.length > 0 || attachableSets.length > 0) && (

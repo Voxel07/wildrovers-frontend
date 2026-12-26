@@ -3,6 +3,7 @@
 import { openobserveRum, type RumEvent } from '@openobserve/browser-rum';
 import { openobserveLogs, type LogsEvent } from '@openobserve/browser-logs';
 import { scrubUrl, isSensitiveRoute, type TelemetryConfig, type TelemetryUser } from './telemetry';
+import { frontendVersion } from './version';
 
 // Share of sessions that send RUM data, and share of those that are also recorded as a
 // replay. Enough to see errors and slow pages; most visits are not recorded at all.
@@ -46,7 +47,7 @@ export function start(config: TelemetryConfig): void {
     organizationIdentifier: config.org,
     service: 'wildrovers-frontend',
     env: import.meta.env.MODE || 'production',
-    version: '1.0.0',
+    version: frontendVersion,
     trackResources: true,
     trackLongTasks: true,
     trackUserInteractions: true,
@@ -66,7 +67,7 @@ export function start(config: TelemetryConfig): void {
     organizationIdentifier: config.org,
     service: 'wildrovers-frontend',
     env: import.meta.env.MODE || 'production',
-    version: '1.0.0',
+    version: frontendVersion,
     apiVersion: 'v1',
     insecureHTTP: config.insecure,
     forwardErrorsToLogs: true,

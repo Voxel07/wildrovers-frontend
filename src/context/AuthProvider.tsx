@@ -131,8 +131,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }, [setSession]);
 
     useEffect(() => {
-        // Sessions before the HttpOnly cookies kept tokens in a script-readable cookie; remove it.
-        document.cookie = 'auth:v1=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; SameSite=Strict; Secure';
         let cancelled = false;
         (async () => {
             for (let attempt = 0; ; attempt++) {

@@ -3,7 +3,7 @@ import { AlertsContext } from '../../components/utils/AlertsManager';
 import { DateField } from '../../components/utils/DateFields';
 import useAuth from '../../context/useAuth';
 import api, { extractErrorMessage } from '../../helper/api';
-import { authorName, isModerator } from '../../helper/converter';
+import { authorName, hasRequiredRole, isModerator } from '../../helper/converter';
 import { appConfig } from '../../helper/config';
 import type { GalleryEntry } from '../../types';
 
@@ -24,7 +24,6 @@ import {
   CardActions,
   IconButton,
   Tooltip,
-  Chip
 } from '@mui/material';
 
 import Grid from '@mui/material/Grid';
@@ -38,6 +37,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import PersonIcon from '@mui/icons-material/Person';
 import WarningIcon from '@mui/icons-material/Warning';
 import { formatDate } from '../../helper/dateFormat';
+import YearChips from '../../components/utils/YearChips';
 
 interface AlbumForm {
   title: string;
@@ -125,11 +125,10 @@ function modalReducer(state: ModalState, action: ModalAction): ModalState {
 export default function Gallery() {
   const { auth } = useAuth();
   const alertsManagerRef = use(AlertsContext);
-  const isLoggedIn = auth.isAuthenticated;
   // Vorstand and Admin may edit or delete what others created, as in the backend.
   const canModerate = isModerator(auth?.roles);
   const currentUsername = auth?.user;
-  const isTeamMember = isLoggedIn && ['Frischling', 'Mitglied', 'Vorstand', 'Admin'].includes(auth.roles ?? '');
+  const isTeamMember = hasRequiredRole(auth.roles, 'Frischling');
 
   const proxyUrl = appConfig.immichProxyUrl || "";
   const [showUpload, setShowUpload] = useState(false);
@@ -150,18 +149,10 @@ export default function Gallery() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [albumToDelete, setAlbumToDelete] = useState<GalleryEntry | null>(null);
 
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
-
-  useEffect(() => {
-    if (dbAlbums.length > 0) {
-      const years = albumYears(dbAlbums);
-      if (years.length > 0 && !years.includes(selectedYear)) {
-        setSelectedYear(years[0]);
-      }
-    }
-    // Only when the albums change: the year buttons offer nothing but years with albums.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dbAlbums]);
+  const [pickedYear, setPickedYear] = useState(new Date().getFullYear());
+  // The year buttons offer nothing but years with albums.
+  const years = albumYears(dbAlbums);
+  const selectedYear = years.length === 0 || years.includes(pickedYear) ? pickedYear : years[0];
 
   const fetchAlbums = () => {
     api.get<GalleryEntry[]>('/gallery')
@@ -340,36 +331,7 @@ export default function Gallery() {
               Events-Timeline & Alben
             </Typography>
 
-            {/* Year Filter Chips */}
-            {(() => {
-              const uniqueYears = albumYears(dbAlbums);
-              if (uniqueYears.length <= 1) return null;
-              return (
-                <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'center', mb: 6, flexWrap: 'wrap', gap: 1 }}>
-                  {uniqueYears.map(year => (
-                    <Chip
-                      key={year}
-                      label={year}
-                      clickable
-                      color={selectedYear === year ? "primary" : "default"}
-                      variant={selectedYear === year ? "filled" : "outlined"}
-                      onClick={() => setSelectedYear(year)}
-                      sx={{
-                        fontSize: '0.95rem',
-                        py: 2,
-                        px: 1.5,
-                        fontWeight: 'bold',
-                        transition: 'all 0.2s ease',
-                        '&:hover': {
-                          borderColor: 'primary.main',
-                          bgcolor: selectedYear === year ? 'primary.main' : 'rgba(255, 152, 0, 0.08)'
-                        }
-                      }}
-                    />
-                  ))}
-                </Stack>
-              );
-            })()}
+            <YearChips years={years} selected={selectedYear} onSelect={setPickedYear} />
 
             <Grid container spacing={4}>
               {(() => {

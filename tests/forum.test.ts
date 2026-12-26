@@ -5,7 +5,7 @@ import { isEmptyHtml } from '../src/helper/forumQuote';
 import { breakableSpaces } from '../src/helper/forumHtml';
 import { authorName, canManage, hasRequiredRole, isModerator } from '../src/helper/converter';
 import { votingReducer, fromServerVote } from '../src/components/Forum/voteState';
-import { categoryReducer } from '../src/components/Forum/categoryState';
+import { categoryReducer, withTopicCount } from '../src/components/Forum/categoryState';
 import type { ForumCategory, ForumTopic } from '../src/types';
 
 describe('authorName', () => {
@@ -75,26 +75,24 @@ describe('votingReducer', () => {
 });
 
 describe('categoryReducer', () => {
-  const category = { id: 1, category: 'Allgemeines', topicCount: 2 } as ForumCategory;
   const topic = (id: number, extra: Partial<ForumTopic> = {}) => ({ id, topic: `T${id}`, ...extra }) as ForumTopic;
-  const state = { topics: [topic(1), topic(2)], category, reloadCount: 0, topicsError: null };
+  const state = { topics: [topic(1), topic(2)], reloadCount: 0, topicsError: null };
+  const ids = (s: typeof state) => s.topics.map(t => t.id);
 
-  test('an optimistic topic is replaced on success and counted once', () => {
+  test('an optimistic topic is replaced on success', () => {
     const added = categoryReducer(state, { type: 'ADD_TOPIC_OPTIMISTIC', payload: topic(-1, { isOptimistic: true }) });
-    expect(added.category.topicCount).toBe(3);
-    const saved = categoryReducer(added, { type: 'ADD_TOPIC_SUCCESS', payload: topic(3) });
-    expect(saved.topics.map(t => t.id)).toEqual([1, 2, 3]);
-    expect(saved.category.topicCount).toBe(3);
+    expect(ids(categoryReducer(added, { type: 'ADD_TOPIC_SUCCESS', payload: topic(3) }))).toEqual([1, 2, 3]);
   });
   test('a failed add is rolled back', () => {
     const added = categoryReducer(state, { type: 'ADD_TOPIC_OPTIMISTIC', payload: topic(-1, { isOptimistic: true }) });
-    const failed = categoryReducer(added, { type: 'ADD_TOPIC_FAILURE' });
-    expect(failed.topics.map(t => t.id)).toEqual([1, 2]);
-    expect(failed.category.topicCount).toBe(2);
+    expect(ids(categoryReducer(added, { type: 'ADD_TOPIC_FAILURE' }))).toEqual([1, 2]);
   });
-  test('removing a topic lowers the count, never below zero', () => {
-    const removed = categoryReducer({ ...state, category: { ...category, topicCount: 0 } }, { type: 'REMOVE_TOPIC', payload: 1 });
-    expect(removed.topics.map(t => t.id)).toEqual([2]);
-    expect(removed.category.topicCount).toBe(0);
+  test('a deleted topic leaves the list', () => {
+    expect(ids(categoryReducer(state, { type: 'REMOVE_TOPIC', payload: 1 }))).toEqual([2]);
+  });
+  test('the topic count never goes below zero', () => {
+    const category = { id: 1, category: 'Allgemeines', topicCount: 0 } as ForumCategory;
+    expect(withTopicCount(category, -1).topicCount).toBe(0);
+    expect(withTopicCount(category, 1).topicCount).toBe(1);
   });
 });

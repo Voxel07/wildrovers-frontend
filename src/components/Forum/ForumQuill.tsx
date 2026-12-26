@@ -1,4 +1,4 @@
-import { forwardRef, useRef, useState, useEffect, useCallback, useMemo, useImperativeHandle, use, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useRef, useState, useEffect, useCallback, useMemo, use, type PointerEvent as ReactPointerEvent } from 'react';
 import ReactQuill, { Quill } from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 import { Box } from '@mui/material';
@@ -15,20 +15,8 @@ export interface ForumQuillProps {
   value?: string;
   onChange?: (value: string) => void;
   placeholder?: string;
-  /** Extra styles for the wrapping box. */
-  style?: CSSProperties;
-  height?: number | string;
-  /** Grows with its content (text, pasted images) instead of scrolling inside a fixed height. */
-  autoGrow?: boolean;
-  /** Minimum height of the writing area in auto-grow mode. */
+  /** Minimum height of the writing area. */
   minHeight?: number;
-}
-
-/** Methods reachable through a ref on ForumQuill. */
-export interface ForumQuillHandle {
-  getEditor: () => QuillEditor | undefined;
-  focus: () => void;
-  blur: () => void;
 }
 
 interface ResizeTarget {
@@ -89,17 +77,11 @@ async function resizeForumPhoto(file: File): Promise<Blob> {
   }
 }
 
-const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onChange, placeholder, style, height, autoGrow, minHeight = 150 }, ref) => {
+/** The editor grows with its content (text, pasted images) instead of scrolling inside a fixed height. */
+export default function ForumQuill({ value, onChange, placeholder, minHeight = 150 }: ForumQuillProps) {
   const alertsManagerRef = use(AlertsContext);
   const { auth } = useAuth();
   const quillRef = useRef<ReactQuill>(null);
-
-  // Expose the underlying quill methods via forwarded ref
-  useImperativeHandle(ref, () => ({
-    getEditor: () => quillRef.current?.getEditor(),
-    focus: () => quillRef.current?.focus(),
-    blur: () => quillRef.current?.blur(),
-  }));
 
   // Image resize state
   const [resizeTarget, setResizeTarget] = useState<ResizeTarget | null>(null);
@@ -124,19 +106,8 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
 
   useEffect(() => {
     if (!resizeTarget) return;
-    // Set initial position before first paint
-    const rect = resizeTarget.domNode.getBoundingClientRect();
-    if (outlineRef.current) {
-      outlineRef.current.style.top = `${rect.top}px`;
-      outlineRef.current.style.left = `${rect.left}px`;
-      outlineRef.current.style.width = `${rect.width}px`;
-      outlineRef.current.style.height = `${rect.height}px`;
-    }
-    if (handleRef.current) {
-      handleRef.current.style.top = `${rect.bottom - handleRef.current.offsetHeight / 2}px`;
-      handleRef.current.style.left = `${rect.right - handleRef.current.offsetWidth / 2}px`;
-    }
-    rafRef.current = requestAnimationFrame(syncHandlePos);
+    // Positions the handles at once, then keeps following the image.
+    syncHandlePos();
     return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); };
   }, [resizeTarget, syncHandlePos]);
 
@@ -310,17 +281,13 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
       sx={{
         position: 'relative',
         width: '100%',
-        height: autoGrow ? 'auto' : height || '100%',
         // Editor look, the same everywhere the editor is used (new post, reply, editing).
         '& .ql-toolbar.ql-snow, & .ql-container.ql-snow': { borderColor: 'rgba(255, 255, 255, 0.12)' },
         '& .ql-editor img': { maxWidth: '100%', height: 'auto', cursor: 'pointer', transition: 'outline 0.15s' },
         '& .ql-editor img:hover': { outline: '2px solid rgba(255, 152, 0, 0.4)', outlineOffset: '2px' },
         '& .ql-editor.ql-blank::before': { color: 'rgba(255, 255, 255, 0.55)', fontStyle: 'italic' },
-        ...(autoGrow && {
-          '& .ql-container': { height: 'auto' },
-          '& .ql-editor': { height: 'auto', minHeight, overflowY: 'visible' },
-        }),
-        ...style,
+        '& .ql-container': { height: 'auto' },
+        '& .ql-editor': { height: 'auto', minHeight, overflowY: 'visible' },
       }}
     >
       <ReactQuill
@@ -330,7 +297,7 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
         value={value}
         onChange={onChange}
         placeholder={placeholder}
-        style={{ height: autoGrow ? 'auto' : '100%' }}
+        style={{ height: 'auto' }}
       />
 
       {/* @name suggestions (signed-in writers only: the list needs an account) */}
@@ -369,7 +336,4 @@ const ForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(({ value, onCha
       )}
     </Box>
   );
-});
-ForumQuill.displayName = 'ForumQuill';
-
-export default ForumQuill;
+}

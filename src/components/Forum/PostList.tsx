@@ -31,7 +31,7 @@ interface PostListProps {
   rowsPerPage: number;
   onPageChange: (page: number, rowsPerPage: number) => void;
   /** Shows the "add post" button (false when the reader may not post in this category). */
-  canAdd?: boolean;
+  canAdd: boolean;
 }
 
 /** The posts of a topic, paged on the server. Each title is a real link (new tab, long press). */
@@ -140,7 +140,7 @@ export default function PostList({ posts, topicId, total, page, rowsPerPage, onP
         />
       )}
 
-      {canAdd !== false && (
+      {canAdd && (
         <Box sx={{ p: 2, borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'flex-start' }}>
           <Button
               variant="contained"

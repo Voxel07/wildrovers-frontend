@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, use } from 'react';
 import useDiscardGuard from '../../hooks/useDiscardGuard';
 import type { Poll, PollOption, WrEvent } from '../../types';
 import { Link as RouterLink } from 'react-router-dom';
-import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
+import api, { describeError, extractErrorMessage, getErrorStatus } from '../../helper/api';
 
 // Mui
 import Card from '@mui/material/Card';
@@ -42,6 +42,7 @@ import { AlertsContext } from '../../components/utils/AlertsManager';
 import PollOptionsEditor from './PollOptionsEditor';
 import EventFormDialog, { type EventFormValues } from '../Events/EventFormDialog';
 import ConfirmDialog from '../utils/ConfirmDialog';
+import { dialogPaper } from './dialogPaper';
 import { pollFromServer, pollToday, safePollLink, toPollPayload, validatePoll } from '../../helper/pollForm';
 import { formatDateOptionLabel } from '../../helper/pollDates';
 import { formatDate } from '../../helper/dateFormat';
@@ -159,9 +160,7 @@ export default function PollWidget(props: PollWidgetProps) {
       })
       .catch(error => {
         console.error("Failed to update poll", error);
-        const status = getErrorStatus(error) || 500;
-        const msg = extractErrorMessage(error);
-        alertsManagerRef.current?.showAlert('error', `${status}: ${msg}`);
+        alertsManagerRef.current?.showAlert('error', describeError(error));
       })
       .finally(() => {
         setSubmittingEdit(false);
@@ -244,10 +243,8 @@ export default function PollWidget(props: PollWidgetProps) {
       })
       .catch(error => {
         console.error("Voting failed", error);
-        const status = getErrorStatus(error) || 500;
-        const data = extractErrorMessage(error);
-        if (status === 409) setPoll(previous => ({ ...previous, closed: true }));
-        alertsManagerRef.current?.showAlert('error', `${status}: ${data}`);
+        if (getErrorStatus(error) === 409) setPoll(previous => ({ ...previous, closed: true }));
+        alertsManagerRef.current?.showAlert('error', describeError(error));
       })
       .finally(() => {
         setVoting(false);
@@ -556,14 +553,7 @@ export default function PollWidget(props: PollWidgetProps) {
       onClose={requestCloseEdit}
       maxWidth="sm"
       fullWidth
-      slotProps={{ paper: {
-        sx: {
-          bgcolor: 'background.paper',
-          backgroundImage: 'none',
-          border: '1px solid rgba(255,255,255,0.08)',
-          borderRadius: 2
-        }
-      } }}
+      slotProps={{ paper: { sx: { ...dialogPaper.paper.sx, borderRadius: 2 } } }}
     >
       <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>
         Umfrage bearbeiten

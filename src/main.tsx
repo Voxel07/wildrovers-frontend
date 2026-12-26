@@ -4,7 +4,7 @@ import './index.css';
 import App from './App';
 
 import { AuthProvider } from './context/AuthProvider';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import theme from './theme';
@@ -17,9 +17,7 @@ createRoot(document.getElementById('root')!).render(
       <CssBaseline />
       <Router>
         <AuthProvider>
-          <Routes>
-            <Route path="/*" element={<App />} />
-          </Routes>
+          <App />
         </AuthProvider>
       </Router>
     </ThemeProvider>

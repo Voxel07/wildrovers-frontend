@@ -1,10 +1,7 @@
 import { useState, useEffect, useCallback, useRef, use, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
 import api, { extractErrorMessage } from '../../helper/api';
 import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../../components/utils/AlertsManager';
-
-// MUI
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 import Card from '@mui/material/Card';
@@ -23,13 +20,6 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import DeleteIcon from '@mui/icons-material/Delete';
 import Chip from '@mui/material/Chip';
 import Tooltip from '@mui/material/Tooltip';
-import Dialog from '@mui/material/Dialog';
-import DialogTitle from '@mui/material/DialogTitle';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogActions from '@mui/material/DialogActions';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import Checkbox from '@mui/material/Checkbox';
 import Divider from '@mui/material/Divider';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -50,6 +40,9 @@ import { useTheme } from '@mui/material/styles';
 import ForumActivityOverview from '../../components/User/ForumActivityOverview';
 import type { User } from '../../types';
 import { formatDate, formatDateTime } from '../../helper/dateFormat';
+import UserStatusDialog from './UserStatusDialog';
+import DeleteUserDialog, { type DeleteOptions } from './DeleteUserDialog';
+import { statusOf, type UserChanges } from '../../helper/userStatus';
 
 /** "gerade eben", "vor 12 Min.", "vor 3 Std.", "gestern", "vor 5 Tagen", else the date. */
 function formatLastSeen(timestamp: number, now: number): string {
@@ -105,27 +98,8 @@ interface UserPage {
   attendedEventTitles: Record<number, string[]>;
 }
 
-/** What the status dialog edits. */
-interface UserStatus {
-  isActive: boolean;
-  isBlocked: boolean;
-  hasPaidCurrentYear: boolean;
-  canCreateCategory: boolean;
-}
-
-/** Fields of POST /user; the ones left out keep their value. */
-type UserChanges = Partial<UserStatus> & { role?: string };
-
-const statusOf = (user: User): UserStatus => ({
-  isActive: user.isActive ?? user.active ?? true,
-  isBlocked: !!user.isBlocked,
-  hasPaidCurrentYear: !!user.hasPaidCurrentYear,
-  canCreateCategory: !!user.canCreateCategory,
-});
-
 export default function UserManagement() {
   const { auth } = useAuth();
-  const navigate = useNavigate();
   const alertsManagerRef = use(AlertsContext);
 
   const [users, setUsers] = useState<User[]>([]);
@@ -149,20 +123,15 @@ export default function UserManagement() {
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   // Signup toggle state
-  const [signupEnabled, setSignupEnabled] = useState(true);
+  // null until known: a failed request must not read as "enabled".
+  const [signupEnabled, setSignupEnabled] = useState<boolean | null>(null);
   const [signupToggleLoading, setSignupToggleLoading] = useState(false);
 
-  // Confirmation dialog state
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [userToDelete, setUserToDelete] = useState<User | null>(null);
-  const [deleteAccount, setDeleteAccount] = useState(true);
-  // Content belongs to the club as well: it stays without its author unless ticked.
-  const [deleteEvents, setDeleteEvents] = useState(false);
-  const [deleteForumPosts, setDeleteForumPosts] = useState(false);
-  const [deleteGallery, setDeleteGallery] = useState(false);
-  const [hardDelete, setHardDelete] = useState(false);
+  // The user each dialog is for; kept while it fades out and dropped afterwards, so every opening
+  // starts from a fresh dialog.
+  const [statusTarget, setStatusTarget] = useState<{ user: User; open: boolean } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ user: User; open: boolean } | null>(null);
 
-  const isAuthorized = auth.isAuthenticated && (auth.roles === 'Admin' || auth.roles === 'Vorstand');
   const isVorstand = auth?.roles === 'Vorstand';
   // The table needs about 1150 px; narrower screens get one card per user instead, so the
   // table never scrolls sideways. Up to 1400 px the actions are icon buttons to save width.
@@ -201,25 +170,17 @@ export default function UserManagement() {
   }, [searchInput, search]);
 
   useEffect(() => {
-    if (!auth.isAuthenticated) {
-      navigate('/Login');
-      return;
-    }
-    if (!isAuthorized) {
-      navigate('/unauthorized');
-      return;
-    }
     api.get<{ signupEnabled: boolean }>('/user/signup-status')
       .then(res => setSignupEnabled(res.data.signupEnabled))
       .catch(err => console.error('Failed to fetch signup status', err));
-  }, [auth.isAuthenticated, isAuthorized, navigate]);
+  }, [listRevision]);
 
   useEffect(() => {
-    if (isAuthorized) fetchUsers();
+    fetchUsers();
     // A request counter, not a DOM node: the latest value is the one to raise.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     return () => { userRequestId.current++; };
-  }, [fetchUsers, isAuthorized, listRevision]);
+  }, [fetchUsers, listRevision]);
 
   const handleRoleChange = (userId: number, newRole: string) => {
     setRoleDrafts(prev => ({ ...prev, [userId]: newRole }));
@@ -235,7 +196,7 @@ export default function UserManagement() {
     return api.post('/user', { id: user.id, ...changes })
       .then(() => {
         setUsers(prev => prev.map(u => u.id === user.id
-          ? { ...u, ...changes, ...(changes.isActive !== undefined && { active: changes.isActive }) } : u));
+          ? { ...u, ...changes } : u));
         if (changes.role !== undefined) {
           setRoleDrafts(({ [user.id]: _saved, ...others }) => others);
         }
@@ -254,58 +215,17 @@ export default function UserManagement() {
       });
   };
 
-  /** Status dialog: Aktiv, Gesperrt, Beitrag bezahlt and Kategorie & Thema of one user. */
-  const [statusDraft, setStatusDraft] = useState<(UserStatus & { user: User }) | null>(null);
+  const closeStatus = () => setStatusTarget(target => target && { ...target, open: false });
+  const closeDelete = () => setDeleteTarget(target => target && { ...target, open: false });
 
-  const handleStatusSave = async () => {
-    if (!statusDraft) return;
-    const { user, ...values } = statusDraft;
-    const before = statusOf(user);
-    const changes = Object.fromEntries(
-      Object.entries(values).filter(([key, value]) => value !== before[key as keyof UserStatus]),
-    ) as UserChanges;
-    if (Object.keys(changes).length === 0 || await handleSaveUser(user, changes)) setStatusDraft(null);
-  };
-
-  const resetDeleteOptions = () => {
-    setDeleteAccount(true);
-    setDeleteEvents(false);
-    setDeleteForumPosts(false);
-    setDeleteGallery(false);
-    setHardDelete(false);
-  };
-
-  const handleDeleteClick = (user: User) => {
-    setUserToDelete(user);
-    resetDeleteOptions();
-    setConfirmOpen(true);
-  };
-
-  const handleDeleteCancel = () => {
-    setConfirmOpen(false);
-    setUserToDelete(null);
-    resetDeleteOptions();
-  };
-
-  const handleDeleteConfirm = () => {
-    if (!userToDelete) return;
-    const user = userToDelete;
-    setConfirmOpen(false);
-    setUserToDelete(null);
+  const handleDeleteConfirm = (user: User, options: DeleteOptions) => {
+    closeDelete();
     setDeletingId(user.id);
 
-    api.delete(`/user/${user.id}`, {
-      params: {
-        deleteAccount: !!deleteAccount,
-        deleteEvents: !!deleteEvents,
-        deletePosts: !!deleteForumPosts,
-        deleteGallery: !!deleteGallery,
-        hardDelete: !!hardDelete
-      }
-    })
+    api.delete(`/user/${user.id}`, { params: options })
       .then(() => {
-        if (deleteAccount) {
-          if (hardDelete) {
+        if (options.deleteAccount) {
+          if (options.hardDelete) {
             alertsManagerRef.current?.showAlert('success', `Benutzer ${user.userName} wurde unwiderruflich gelöscht.`);
           } else {
             alertsManagerRef.current?.showAlert('success', `Benutzer ${user.userName} wurde gesperrt und ausgewählte Daten gelöscht.`);
@@ -345,10 +265,6 @@ export default function UserManagement() {
       })
       .finally(() => setSignupToggleLoading(false));
   };
-
-  if (!isAuthorized) {
-    return null;
-  }
 
   /** The editable controls of one user, shared by the table rows and the phone cards. */
   const controlsFor = (user: User) => {
@@ -390,7 +306,7 @@ export default function UserManagement() {
             color={user.isBlocked ? 'error' : active ? 'inherit' : 'warning'}
             size="small"
             startIcon={<TuneIcon />}
-            onClick={() => setStatusDraft({ user, ...statusOf(user) })}
+            onClick={() => setStatusTarget({ user, open: true })}
             aria-label={`Status von ${user.userName} ändern`}
             sx={{ whiteSpace: 'nowrap', borderColor: 'rgba(255,255,255,0.2)', textTransform: 'none' }}
           >
@@ -445,7 +361,7 @@ export default function UserManagement() {
               color="error"
               size="small"
               aria-label={`${user.userName} löschen`}
-              onClick={() => handleDeleteClick(user)}
+              onClick={() => setDeleteTarget({ user, open: true })}
               disabled={savingId !== null || deletingId !== null || lockedAdmin}
             >
               {deletingId === user.id ? <CircularProgress size={18} color="inherit" /> : <DeleteIcon fontSize="small" />}
@@ -458,7 +374,7 @@ export default function UserManagement() {
           color="error"
           size="small"
           startIcon={deletingId === user.id ? <CircularProgress size={16} color="inherit" /> : <DeleteIcon />}
-          onClick={() => handleDeleteClick(user)}
+          onClick={() => setDeleteTarget({ user, open: true })}
           disabled={savingId !== null || deletingId !== null || lockedAdmin}
         >
           Löschen
@@ -554,33 +470,34 @@ export default function UserManagement() {
       <Card sx={{ mb: 3, border: '1px solid rgba(255, 255, 255, 0.08)', bgcolor: 'background.paper', borderRadius: 2 }}>
         <CardContent sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, py: 2, '&:last-child': { pb: 2 } }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            {signupEnabled
-              ? <HowToRegIcon sx={{ color: 'success.main', fontSize: 28, flexShrink: 0 }} />
+            {signupEnabled !== false
+              ? <HowToRegIcon sx={{ color: signupEnabled ? 'success.main' : 'text.disabled', fontSize: 28, flexShrink: 0 }} />
               : <BlockIcon sx={{ color: 'error.main', fontSize: 28, flexShrink: 0 }} />}
             <Box>
               <Typography variant="subtitle1" sx={{ fontWeight: 'bold', lineHeight: 1.3 }}>
                 Registrierung neuer Benutzer
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {signupEnabled
-                  ? 'Neue Benutzer können sich derzeit registrieren.'
-                  : 'Die Registrierung ist derzeit deaktiviert.'}
+                {signupEnabled === null ? 'Der Status ist noch nicht bekannt.'
+                  : signupEnabled
+                    ? 'Neue Benutzer können sich derzeit registrieren.'
+                    : 'Die Registrierung ist derzeit deaktiviert.'}
               </Typography>
             </Box>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <Chip
-              label={signupEnabled ? 'Aktiv' : 'Deaktiviert'}
-              color={signupEnabled ? 'success' : 'error'}
+              label={signupEnabled === null ? 'Unbekannt' : signupEnabled ? 'Aktiv' : 'Deaktiviert'}
+              color={signupEnabled === null ? 'default' : signupEnabled ? 'success' : 'error'}
               variant="outlined"
               size="small"
             />
             <Tooltip title={signupEnabled ? 'Registrierung deaktivieren' : 'Registrierung aktivieren'}>
               <span style={{ display: 'flex', alignItems: 'center' }}>
                 <Switch
-                  checked={signupEnabled}
+                  checked={signupEnabled === true}
                   onChange={handleSignupToggle}
-                  disabled={signupToggleLoading}
+                  disabled={signupEnabled === null || signupToggleLoading}
                   color={signupEnabled ? 'success' : 'error'}
                   id="signup-toggle"
                 />
@@ -693,239 +610,29 @@ export default function UserManagement() {
       </Button>
       {showForumActivity && <ForumActivityOverview key={activityRevision} />}
 
-      {/* Status Dialog */}
-      <Dialog
-        open={statusDraft !== null}
-        onClose={() => setStatusDraft(null)}
-        fullWidth
-        maxWidth="xs"
-        slotProps={{ paper: { sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 2 } } }}
-      >
-        {statusDraft && (() => {
-          const { role, userName, id } = statusDraft.user;
-          const locked = isVorstand && role === 'Admin';
-          const update = (fields: Partial<UserStatus>) => setStatusDraft(prev => prev && { ...prev, ...fields });
-          const row = (label: string, hint: string | null, control: ReactNode) => (
-            <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between', py: 0.5 }}>
-              <Box>
-                <Typography variant="body2">{label}</Typography>
-                {hint && <Typography variant="caption" color="text.secondary">{hint}</Typography>}
-              </Box>
-              {control}
-            </Stack>
-          );
-          return (
-            <>
-              <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>Status von {userName}</DialogTitle>
-              <DialogContent dividers>
-                <Stack divider={<Divider flexItem sx={{ borderColor: 'rgba(255,255,255,0.06)' }} />}>
-                  {row('Aktiv', 'Inaktive Konten können sich nicht anmelden.', (
-                    <Switch
-                      checked={statusDraft.isActive}
-                      onChange={(e) => update({ isActive: e.target.checked })}
-                      color="success"
-                      disabled={locked}
-                      slotProps={{ input: { 'aria-label': 'Aktiv' } }}
-                    />
-                  ))}
-                  {row('Gesperrt', null, (
-                    <Switch
-                      checked={statusDraft.isBlocked}
-                      onChange={(e) => update({ isBlocked: e.target.checked })}
-                      color="error"
-                      disabled={locked}
-                      slotProps={{ input: { 'aria-label': 'Gesperrt' } }}
-                    />
-                  ))}
-                  {row(`Beitrag ${new Date().getFullYear()} bezahlt`, null, (
-                    <Switch
-                      checked={statusDraft.hasPaidCurrentYear}
-                      onChange={(e) => update({ hasPaidCurrentYear: e.target.checked })}
-                      color="primary"
-                      disabled={locked}
-                      slotProps={{ input: { 'aria-label': 'Beitrag bezahlt' } }}
-                    />
-                  ))}
-                  {row('Kategorie & Thema anlegen', role === 'Besucher' ? 'Nur für Besucher einstellbar.' : 'Ab Frischling immer erlaubt.', (
-                    <Switch
-                      checked={role === 'Besucher' ? statusDraft.canCreateCategory : true}
-                      onChange={(e) => update({ canCreateCategory: e.target.checked })}
-                      disabled={locked || role !== 'Besucher'}
-                      color="warning"
-                      slotProps={{ input: { 'aria-label': 'Darf Kategorie und Thema anlegen' } }}
-                    />
-                  ))}
-                </Stack>
-              </DialogContent>
-              <DialogActions sx={{ px: 3, py: 2, gap: 1 }}>
-                <Button onClick={() => setStatusDraft(null)} color="inherit">Abbrechen</Button>
-                <Button
-                  variant="contained"
-                  startIcon={savingId === id ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
-                  onClick={handleStatusSave}
-                  disabled={locked || savingId !== null}
-                >
-                  Speichern
-                </Button>
-              </DialogActions>
-            </>
-          );
-        })()}
-      </Dialog>
+      {statusTarget && (
+        <UserStatusDialog
+          key={statusTarget.user.id}
+          user={statusTarget.user}
+          open={statusTarget.open}
+          locked={isVorstand && statusTarget.user.role === 'Admin'}
+          savingId={savingId}
+          onSave={changes => handleSaveUser(statusTarget.user, changes)}
+          onClose={closeStatus}
+          onExited={() => setStatusTarget(null)}
+        />
+      )}
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog
-        open={confirmOpen}
-        onClose={handleDeleteCancel}
-        slotProps={{
-          paper: {
-            sx: {
-              bgcolor: 'background.paper',
-              border: '1px solid rgba(255,255,255,0.1)',
-              borderRadius: 2,
-              minWidth: { xs: '90%', sm: 450 },
-            }
-          }
-        }}
-      >
-        <DialogTitle sx={{ fontWeight: 'bold', color: 'error.main' }}>
-          Daten löschen / Benutzer entfernen
-        </DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ color: 'text.secondary', mb: 2 }}>
-            Wähle aus, welche Daten für den Benutzer{' '}
-            <Box component="span" sx={{ fontWeight: 'bold', color: 'text.primary' }}>
-              {userToDelete?.userName}
-            </Box>{' '}
-            gelöscht werden sollen:
-          </DialogContentText>
-          <Divider sx={{ mb: 2, borderColor: 'rgba(255,255,255,0.08)' }} />
-          <Stack spacing={2}>
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={deleteAccount}
-                  onChange={e => setDeleteAccount(e.target.checked)}
-                  color="error"
-                  id="delete-account-checkbox"
-                />
-              }
-              label={
-                <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 'bold', color: deleteAccount ? 'error.main' : 'text.primary' }}>
-                    Benutzerkonto sperren & Profil anonymisieren
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Sperrt den Account dauerhaft und anonymisiert die Profildaten. Der Benutzer kann sich nicht erneut anmelden.
-                  </Typography>
-                </Box>
-              }
-            />
-
-            {deleteAccount && (
-              <FormControlLabel
-                sx={{ ml: 3 }}
-                control={
-                  <Checkbox
-                    checked={hardDelete}
-                    onChange={e => setHardDelete(e.target.checked)}
-                    color="error"
-                    id="hard-delete-checkbox"
-                  />
-                }
-                label={
-                  <Box>
-                    <Typography variant="body2" sx={{ fontWeight: 'bold', color: hardDelete ? 'error.main' : 'text.primary' }}>
-                      Unwiderruflich löschen (Hard Delete)
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      Entfernt den Account komplett aus der Datenbank. Ermöglicht spätere erneute Registrierung mit gleicher E-Mail.
-                    </Typography>
-                  </Box>
-                }
-              />
-            )}
-
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={deleteEvents}
-                  onChange={e => setDeleteEvents(e.target.checked)}
-                  color="error"
-                  id="delete-events-checkbox"
-                />
-              }
-              label={
-                <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 'bold', color: deleteEvents ? 'error.main' : 'text.primary' }}>
-                    Veranstaltungen & Anmeldungen löschen
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Löscht alle vom Benutzer erstellten Events mit den Anmeldungen aller Teilnehmer und dem zugehörigen Forumsbeitrag. Kommende Events werden abgesagt. Ohne Haken bleiben sie ohne Ersteller erhalten.
-                  </Typography>
-                </Box>
-              }
-            />
-
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={deleteForumPosts}
-                  onChange={e => setDeleteForumPosts(e.target.checked)}
-                  color="error"
-                  id="delete-forum-posts-checkbox"
-                />
-              }
-              label={
-                <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 'bold', color: deleteForumPosts ? 'error.main' : 'text.primary' }}>
-                    Forumsbeiträge löschen
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Löscht Posts, Antworten und leere Themen. Was andere noch nutzen, bleibt ohne Autor erhalten: Beiträge mit Antworten, Stimmen oder Bestellungen anderer, Beitragslisten und Beiträge zu Events. Ohne Haken bleibt alles ohne Autor erhalten.
-                  </Typography>
-                </Box>
-              }
-            />
-
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={deleteGallery}
-                  onChange={e => setDeleteGallery(e.target.checked)}
-                  color="error"
-                  id="delete-gallery-checkbox"
-                />
-              }
-              label={
-                <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 'bold', color: deleteGallery ? 'error.main' : 'text.primary' }}>
-                    Galerieeinträge löschen
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Löscht alle vom Benutzer erstellten Galerieeinträge. Ohne Haken bleiben sie erhalten.
-                  </Typography>
-                </Box>
-              }
-            />
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
-          <Button onClick={handleDeleteCancel} variant="outlined" color="inherit">
-            Abbrechen
-          </Button>
-          <Button
-            onClick={handleDeleteConfirm}
-            variant="contained"
-            color="error"
-            startIcon={<DeleteIcon />}
-            disabled={!deleteAccount && !deleteEvents && !deleteForumPosts && !deleteGallery}
-            autoFocus
-          >
-            Ausgewählte Daten löschen
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {deleteTarget && (
+        <DeleteUserDialog
+          key={deleteTarget.user.id}
+          userName={deleteTarget.user.userName}
+          open={deleteTarget.open}
+          onConfirm={options => handleDeleteConfirm(deleteTarget.user, options)}
+          onClose={closeDelete}
+          onExited={() => setDeleteTarget(null)}
+        />
+      )}
     </Container>
   );
 }

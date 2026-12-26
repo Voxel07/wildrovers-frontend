@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useState, use, useCallback, useReducer, useRef } from 'react';
 import { useParams, useNavigate, useLocation, Link as RouterLink } from 'react-router-dom';
-import api, { extractErrorMessage, getErrorData, getErrorStatus } from '../../helper/api';
+import api, { describeError, extractErrorMessage, getErrorStatus } from '../../helper/api';
 import useDiscardGuard from '../../hooks/useDiscardGuard';
 
 // Mui
@@ -47,7 +47,8 @@ import useAuth from '../../context/useAuth';
 import { authorName, canManage, convertTimestamp, hasRequiredRole, isModerator } from '../../helper/converter';
 import ForumBreadcrumbs from '../../components/Forum/ForumBreadcrumbs';
 import ForumChips from '../../components/Forum/ForumChips';
-import type { AttendanceStatus, EventAttendance, ForumAnswer, ForumPost, WrEvent } from '../../types';
+import { withAttendance } from '../../components/Forum/attendanceState';
+import type { AttendanceStatus, ForumAnswer, ForumPost, WrEvent } from '../../types';
 
 interface FetchState {
   post: ForumPost | null;
@@ -92,25 +93,9 @@ function fetchReducer(state: FetchState, action: FetchAction): FetchState {
       return { ...state, associatedEvents: action.payload };
     case 'OPTIMISTIC_ATTENDANCE': {
       const { eventId, userName, status } = action.payload;
-      const event = state.associatedEvents.find(item => item.id === eventId);
-      if (!event) return state;
-
-      const updatedAttendances: EventAttendance[] = [...(event.attendances || [])];
-      const existingIndex = updatedAttendances.findIndex(a => a.userName === userName);
-      if (existingIndex > -1) {
-        updatedAttendances[existingIndex] = { ...updatedAttendances[existingIndex], status };
-      } else {
-        updatedAttendances.push({ userName: userName ?? undefined, status });
-      }
-
       return {
         ...state,
-        associatedEvents: state.associatedEvents.map(item => item.id === eventId ? {
-          ...event,
-          attendances: updatedAttendances,
-          myAttendanceStatus: status,
-          nonRespondents: (event.nonRespondents || []).filter(name => name !== userName),
-        } : item)
+        associatedEvents: state.associatedEvents.map(event => event.id === eventId ? withAttendance(event, userName, status) : event)
       };
     }
     case 'REVERT_EVENT':
@@ -301,8 +286,7 @@ export default function Forum_Post() {
   }, []);
 
   const showError = (err: unknown) => {
-    const status = getErrorStatus(err) || 500;
-    alertsManagerRef.current?.showAlert('error', `${status}: ${extractErrorMessage(err)}`);
+    alertsManagerRef.current?.showAlert('error', describeError(err));
   };
 
   /** Reloads silently and shows the last page, where the new answer is. */
@@ -355,12 +339,7 @@ export default function Forum_Post() {
       .catch(err => {
         console.error("Error setting attendance", err);
         dispatch({ type: 'REVERT_EVENT', payload: associatedEvent });
-        const statusErr = getErrorStatus(err) || 500;
-        const rawData = getErrorData(err);
-        const msg = rawData && typeof rawData === 'object'
-          ? (rawData.message || rawData.details || JSON.stringify(rawData))
-          : (rawData || 'Teilnahme konnte nicht aktualisiert werden');
-        alertsManagerRef.current?.showAlert('error', `${statusErr}: ${msg}`);
+        showError(err);
       });
   };
 
@@ -439,7 +418,6 @@ export default function Forum_Post() {
         <Divider />
         <Post post={post} onUpdate={() => fetchData(true)} onDelete={() => navigate("/Forum/Topic/" + post.topicId)}
           onQuote={canReply ? () => replyFormRef.current?.quote(post.creator, post.content) : undefined}
-          onMoved={() => fetchData(true)}
           onAddPoll={() => setCreatePollOpen(true)} onAddOrder={isLoggedIn ? () => setCreateOrderOpen(true) : undefined}
           extrasVisible={extrasVisible} onToggleExtras={() => setExtrasVisible(v => !v)} />
       </Paper>
@@ -490,7 +468,6 @@ export default function Forum_Post() {
         <WidgetErrorBoundary key={associatedEvent.id} name="Event">
           <EventAttendanceCard
             event={associatedEvent}
-            userName={auth.user}
             isLoggedIn={isLoggedIn}
             isTeamMember={isTeamMember}
             onRespond={handleAttendance}

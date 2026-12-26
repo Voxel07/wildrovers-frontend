@@ -11,8 +11,8 @@ import ZoomOutIcon from '@mui/icons-material/ZoomOut';
 import FitScreenIcon from '@mui/icons-material/FitScreen';
 
 export interface ImageLightboxProps {
-  /** Image to show; null closes the lightbox. */
-  src: string | null;
+  /** Image to show; the lightbox is open as long as it is mounted. */
+  src: string;
   alt?: string;
   onClose: () => void;
 }
@@ -33,7 +33,6 @@ interface Anchor { fx: number; fy: number; vx: number; vy: number }
  * and panned by dragging or scrolling.
  */
 export default function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
-  const open = src !== null;
   const viewportRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const anchorRef = useRef<Anchor | null>(null);
@@ -45,13 +44,6 @@ export default function ImageLightbox({ src, alt, onClose }: ImageLightboxProps)
   const [zoom, setZoom] = useState(1);
   const [failed, setFailed] = useState(false);
   const [dragging, setDragging] = useState(false);
-
-  // Start every image fitted and loading.
-  useEffect(() => {
-    setNatural(null);
-    setZoom(1);
-    setFailed(false);
-  }, [src]);
 
   // Callback ref: the dialog content mounts after the open transition starts.
   const observerRef = useRef<ResizeObserver | null>(null);
@@ -183,7 +175,7 @@ export default function ImageLightbox({ src, alt, onClose }: ImageLightboxProps)
 
   return (
     <Dialog
-      open={open}
+      open
       onClose={onClose}
       fullScreen
       aria-label={alt ? `Bildansicht: ${alt}` : 'Bildansicht'}
@@ -252,7 +244,7 @@ export default function ImageLightbox({ src, alt, onClose }: ImageLightboxProps)
             width: width ? width + 2 * PADDING : undefined,
           }}
         >
-          {src && !failed && (
+          {!failed && (
             <img
               ref={imgRef}
               src={src}
@@ -277,7 +269,7 @@ export default function ImageLightbox({ src, alt, onClose }: ImageLightboxProps)
         </Box>
       </Box>
 
-      {open && !natural && !failed && (
+      {!natural && !failed && (
         <CircularProgress sx={{ position: 'absolute', top: '50%', left: '50%', mt: -2.5, ml: -2.5, pointerEvents: 'none' }} />
       )}
       {failed && (

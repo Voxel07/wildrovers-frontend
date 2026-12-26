@@ -1,4 +1,4 @@
-import { forwardRef, useState, useEffect, useReducer, type FormEvent, type ReactNode } from 'react';
+import { useState, useEffect, useReducer, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 
 // Mui
@@ -28,7 +28,7 @@ interface LoginState {
 }
 
 type LoginAction =
-  | { type: 'LOGIN_START' | 'LOGIN_SUCCESS' | 'VERIFYING' | 'STOP_LOADING' }
+  | { type: 'LOGIN_START' | 'LOGIN_SUCCESS' }
   | { type: 'LOGIN_ERROR'; payload: string };
 
 export interface SignInProps {
@@ -49,13 +49,11 @@ function loginReducer(state: LoginState, action: LoginAction): LoginState {
     case 'LOGIN_START':   return { loading: true, error: null };
     case 'LOGIN_SUCCESS': return { loading: false, error: null };
     case 'LOGIN_ERROR':   return { loading: false, error: action.payload };
-    case 'VERIFYING':     return { loading: true, error: null };
-    case 'STOP_LOADING':  return { ...state, loading: false };
     default: return state;
   }
 }
 
-const SignIn = forwardRef<HTMLDivElement, SignInProps>((props, ref) => {
+export default function SignIn(props: SignInProps) {
   const { setSession } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -70,15 +68,8 @@ const SignIn = forwardRef<HTMLDivElement, SignInProps>((props, ref) => {
   const [resendError, setResendError] = useState('');
 
   const from: string = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || "/";
-  const [blockedByAdmin, setBlockedByAdmin] = useState(false);
-
-  // Show blocked banner if redirected here with ?blocked=true
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    if (params.get('blocked') === 'true') {
-      setBlockedByAdmin(true);
-    }
-  }, [location.search]);
+  // Set when the API layer redirected here because the account was blocked.
+  const blockedByAdmin = new URLSearchParams(location.search).get('blocked') === 'true';
 
   // Authentik redirected back with an authorization code: the backend exchanges it.
   useEffect(() => {
@@ -97,7 +88,7 @@ const SignIn = forwardRef<HTMLDivElement, SignInProps>((props, ref) => {
       return;
     }
 
-    dispatch({ type: 'VERIFYING' });
+    dispatch({ type: 'LOGIN_START' });
     api.post<SessionInfo>('/auth/oidc', { code, codeVerifier: pending.verifier })
       .then((res) => {
         setSession(res.data);
@@ -345,7 +336,6 @@ const SignIn = forwardRef<HTMLDivElement, SignInProps>((props, ref) => {
   if (props.modal) {
     return (
       <Card 
-        ref={ref}
         sx={{
           position: 'absolute',
           top: '50%',
@@ -383,7 +373,4 @@ const SignIn = forwardRef<HTMLDivElement, SignInProps>((props, ref) => {
       </Card>
     </Container>
   );
-});
-SignIn.displayName = 'SignIn';
-
-export default SignIn;
+}

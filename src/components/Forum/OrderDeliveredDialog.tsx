@@ -12,14 +12,9 @@ import { useTheme } from '@mui/material/styles';
 
 import type { CollectiveOrder } from '../../types';
 import { DateField } from '../utils/DateFields';
+import { dialogPaper } from './dialogPaper';
 import { pollToday } from '../../helper/pollForm';
 import { formatDate } from '../../helper/dateFormat';
-
-const dialogPaper = {
-  paper: {
-    sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.08)', borderRadius: { xs: 0, sm: 2 } },
-  },
-};
 
 export interface DeliveredChange {
   itemIds: number[];

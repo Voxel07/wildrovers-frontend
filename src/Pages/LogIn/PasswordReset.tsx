@@ -60,13 +60,8 @@ export default function PasswordReset() {
       const response = await api.post<{ message?: string }>('/secrets/reset-request', {
         email: email.trim()
       });
-
-      if (response.status === 200) {
-        setSuccessMsg(response.data?.message || "E-Mail wurde erfolgreich gesendet.");
-        setIsFinished(true);
-      } else {
-        setErrorMsg(response.data?.message || "Fehler beim Anfordern des Links.");
-      }
+      setSuccessMsg(response.data?.message || "E-Mail wurde erfolgreich gesendet.");
+      setIsFinished(true);
     } catch (error) {
       console.error("Reset request error:", error);
       setErrorMsg(extractErrorMessage(error));
@@ -98,13 +93,8 @@ export default function PasswordReset() {
         token: (token ?? '').trim(),
         password: password
       });
-
-      if (response.status === 200) {
-        setSuccessMsg(response.data?.message || "Passwort erfolgreich zurückgesetzt.");
-        setIsFinished(true);
-      } else {
-        setErrorMsg(response.data?.message || "Zurücksetzen des Passworts fehlgeschlagen.");
-      }
+      setSuccessMsg(response.data?.message || "Passwort erfolgreich zurückgesetzt.");
+      setIsFinished(true);
     } catch (error) {
       console.error("Reset password error:", error);
       setErrorMsg(extractErrorMessage(error));

@@ -39,14 +39,19 @@ import NavbarLogo from './Navbar-Logo';
 import NavbarLogin from './Navbar-LoginPromt';
 import useAuth from '../../context/useAuth';
 import { AlertsContext } from '../utils/AlertsManager';
-import { hasRequiredRole } from '../../helper/converter';
+import { hasRequiredRole, isModerator } from '../../helper/converter';
 
 const navItems = [
   { key: 1, name: 'Forum', path: '/Forum', icon: <ForumIcon /> },
   { key: 2, name: 'Galerie', path: '/galerie', icon: <CollectionsIcon /> },
   { key: 3, name: 'Events', path: '/events', icon: <EventIcon /> },
   { key: 4, name: 'Team', path: '/team', icon: <GroupsIcon /> },
+];
+
+/** Pages only team members can open. */
+const teamNavItems = [
   { key: 5, name: 'Regeln', path: '/Regeln', icon: <GavelIcon /> },
+  { key: 7, name: 'Inventar', path: '/inventar', icon: <Inventory2OutlinedIcon /> },
 ];
 
 const DRAWER_WIDTH = 260;
@@ -63,10 +68,8 @@ const ResponsiveAppBar = () => {
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const isAdminOrVorstand = auth.isAuthenticated && (auth.roles === 'Admin' || auth.roles === 'Vorstand');
-  const visibleItems = auth.isAuthenticated && hasRequiredRole(auth.roles, 'Frischling')
-    ? [...navItems, { key: 7, name: 'Inventar', path: '/inventar', icon: <Inventory2OutlinedIcon /> }]
-    : navItems;
+  const isAdminOrVorstand = isModerator(auth.roles);
+  const visibleItems = hasRequiredRole(auth.roles, 'Frischling') ? [...navItems, ...teamNavItems] : navItems;
 
   const isCurrentPath = (path: string) => {
     if (path === '/Forum') return location.pathname.startsWith('/Forum');

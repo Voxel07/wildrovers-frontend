@@ -9,11 +9,10 @@ import SearchIcon from '@mui/icons-material/Search';
 interface ForumSearchFieldProps {
   initialValue?: string;
   autoFocus?: boolean;
-  size?: 'small' | 'medium';
 }
 
 /** Search box for the forum; submitting opens /Forum/Suche?q=…. */
-export default function ForumSearchField({ initialValue = '', autoFocus = false, size = 'small' }: ForumSearchFieldProps) {
+export default function ForumSearchField({ initialValue = '', autoFocus = false }: ForumSearchFieldProps) {
   const navigate = useNavigate();
   const [value, setValue] = useState(initialValue);
 
@@ -29,7 +28,7 @@ export default function ForumSearchField({ initialValue = '', autoFocus = false,
     <form onSubmit={handleSubmit} role="search">
       <TextField
         fullWidth
-        size={size}
+        size="small"
         autoFocus={autoFocus}
         placeholder="Forum durchsuchen…"
         value={value}

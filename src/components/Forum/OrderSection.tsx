@@ -17,6 +17,7 @@ import { AlertsContext } from '../utils/AlertsManager';
 import useDiscardGuard from '../../hooks/useDiscardGuard';
 import OrderWidget from './OrderWidget';
 import OrderItemsEditor from './OrderItemsEditor';
+import { dialogPaper } from './dialogPaper';
 import { createEmptyOrder, toOrderPayload, validateOrder } from '../../helper/orderForm';
 
 interface OrderSectionProps {
@@ -107,7 +108,7 @@ export default function OrderSection({ postId, visible, createOpen, onCreateClos
         maxWidth="sm"
         fullWidth
         fullScreen={fullScreen}
-        slotProps={{ paper: { sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.08)', borderRadius: { xs: 0, sm: 2 } } } }}
+        slotProps={dialogPaper}
       >
         <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>Sammelbestellung anlegen</DialogTitle>
         <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../helper/api';
-import type { WrEvent } from '../../types';
+import type { User, WrEvent } from '../../types';
 
 // Mui
 import Container from '@mui/material/Container';
@@ -26,6 +26,7 @@ import LegionLogo from '../../images/Legion1_small.webp';
 import RoversLogo from '../../images/WRW_small.webp';
 import { formatDateTime } from '../../helper/dateFormat';
 import { appConfig } from '../../helper/config';
+import { describeTeamSize } from '../../helper/teamSize';
 
 interface TeamCardProps {
   primaryText: string;
@@ -104,17 +105,12 @@ function TeamCard({ primaryText, secondaryText, image, alt, highlighted }: TeamC
 export default function LandingPage() {
   const navigate = useNavigate();
 
-  const handleGoToForum = () => {
-    navigate('/Forum');
-  };
-
-
-
   const [events, setEvents] = useState<WrEvent[]>([]);
+  const [teamSize, setTeamSize] = useState<string | null>(null);
   const [eventsState, setEventsState] = useState<'loading' | 'loaded' | 'failed'>('loading');
 
   useEffect(() => {
-    api.get<WrEvent[]>('/event/upcoming', { params: { summary: true } })
+    api.get<WrEvent[]>('/event/upcoming')
       .then(res => {
         setEvents(res.data);
         setEventsState('loaded');
@@ -123,6 +119,10 @@ export default function LandingPage() {
         console.error("Error fetching upcoming events", err);
         setEventsState('failed');
       });
+    // Without an answer the text leaves the numbers out.
+    api.get<User[]>('/user/members')
+      .then(res => setTeamSize(describeTeamSize(res.data)))
+      .catch(err => console.error("Error fetching team members", err));
   }, []);
 
   const formatDate = (dateStr: string | null | undefined) => (dateStr ? `${formatDateTime(dateStr)} Uhr` : '');
@@ -195,7 +195,7 @@ export default function LandingPage() {
                 color="primary"
                 size="large"
                 startIcon={<ForumIcon />}
-                onClick={handleGoToForum}
+                onClick={() => navigate('/Forum')}
                 sx={{ px: 4, py: 1.8, fontSize: '1.05rem' }}
               >
                 Zum Teamforum
@@ -234,10 +234,10 @@ export default function LandingPage() {
                 Aktuelles
               </Typography>
               <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.8, mb: 2 }}>
-                Aktuell haben wir 12 Mitglieder und 1 Frischling (Anwärter). Wir kommen aus den unterschiedlichsten Ecken aus Deutschland. Der Hauptteil des Teams ist aber im Großraum Esslingen / Stuttgart zu finden. In den letzten Jahren haben wir viele neue junge Mitglieder dazugewonnen, dennoch ist von 18 bis 41 Jahren alles dabei.
+                {teamSize && `Aktuell haben wir ${teamSize}. `}Wir kommen aus den unterschiedlichsten Ecken aus Deutschland. Der Hauptteil des Teams ist aber im Großraum Esslingen / Stuttgart zu finden. In den letzten Jahren haben wir viele neue junge Mitglieder dazugewonnen, dennoch ist von 18 bis 41 Jahren alles dabei.
               </Typography>
               <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.8, mb: 2 }}>
-                Solltet ihr ein Team suchen oder ihr wollt uns näher kennenlernen, findet ihr alle weiteren Informationen unter dem Reiter Infos/Regeln.
+                Solltet ihr ein Team suchen oder ihr wollt uns näher kennenlernen, schaut euch unter „Team“ und „Events“ um.
               </Typography>
             </Box>
           </Grid>
@@ -348,108 +348,30 @@ export default function LandingPage() {
       </Box>
 
       {/* Kiosk / Random Impressions */}
-      {kioskUrl && (
-        <Box sx={{ py: 10, bgcolor: 'background.paper', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-          <Container maxWidth="xl">
-            <Typography variant="h4" align="center" sx={{ fontWeight: 'bold', mb: 1, color: 'primary.main' }}>
-              Zufällige Impressionen
-            </Typography>
-            <Typography variant="body1" align="center" color="text.secondary" sx={{ mb: 6, maxWidth: '600px', mx: 'auto' }}>
-              Ein paar Impressionen von unseren Spielen und Events aus den letzten Jahren.
-            </Typography>
-            <Box sx={{
-              height: '60vh',
-              borderRadius: 3,
-              overflow: 'hidden',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4)',
-              bgcolor: 'rgba(0,0,0,0.2)'
-            }}>
-              <iframe
-                src={kioskUrl}
-                style={{ width: '100%', height: '100%', border: 'none' }}
-                title="Immich Kiosk Random Viewer"
-              />
-            </Box>
-          </Container>
-        </Box>
-      )}
-
-      {/* Partners & Shops Section */}
-      {/* <Container maxWidth="lg" sx={{ py: 10 }}>
-        <Grid container spacing={4} sx={{ alignItems: 'center' }}>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <Typography variant="h4" component="h2" sx={{ fontWeight: 'bold', mb: 3 }}>
-              Partner & Shops
-            </Typography>
-            <Typography variant="body1" color="text.secondary" sx={{ mb: 4, lineHeight: 1.7 }}>
-              Wir arbeiten eng mit führenden Köpfen der deutschen Airsoft-Szene zusammen und unterstützen
-              große Veranstalter. Außerdem bieten wir Team-Mitgliedern exklusive Kleidung über unseren Partnershop an.
-            </Typography>
-            <Button
-              variant="contained"
-              color="secondary"
-              startIcon={<ShoppingBagIcon />}
-              href="https://airsoft-helden.de"
-              target="_blank"
-              sx={{ mr: 2, mb: { xs: 2, sm: 0 } }}
-            >
-              Zum Partnershop
-            </Button>
-            <Button
-              variant="outlined"
-              color="inherit"
-              startIcon={<HandshakeIcon />}
-              href="https://www.airsoft-verzeichnis.de"
-              target="_blank"
-              sx={{ borderColor: 'rgba(255,255,255,0.2)' }}
-            >
-              ASVZ Profil
-            </Button>
-          </Grid>
-
-          <Grid size={{ xs: 12, md: 6 }}>
-            <Grid container spacing={2}>
-              <Grid size={{ xs: 6 }}>
-                <Card sx={{
-                  p: 3,
-                  textAlign: 'center',
-                  height: '100%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  '&:hover': { borderColor: 'secondary.main' }
-                }}>
-                  <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 1, color: 'secondary.main' }}>
-                    Airsoft Helden
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Hauptpartner für Großevents und Support bei Mahlwinkel-Veranstaltungen.
-                  </Typography>
-                </Card>
-              </Grid>
-              <Grid size={{ xs: 6 }}>
-                <Card sx={{
-                  p: 3,
-                  textAlign: 'center',
-                  height: '100%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  '&:hover': { borderColor: 'primary.main' }
-                }}>
-                  <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 1, color: 'primary.main' }}>
-                    ASVZ
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Das offizielle deutsche Airsoftverzeichnis zur Teamvernetzung.
-                  </Typography>
-                </Card>
-              </Grid>
-            </Grid>
-          </Grid>
-        </Grid>
-      </Container> */}
+      <Box sx={{ py: 10, bgcolor: 'background.paper', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+        <Container maxWidth="xl">
+          <Typography variant="h4" align="center" sx={{ fontWeight: 'bold', mb: 1, color: 'primary.main' }}>
+            Zufällige Impressionen
+          </Typography>
+          <Typography variant="body1" align="center" color="text.secondary" sx={{ mb: 6, maxWidth: '600px', mx: 'auto' }}>
+            Ein paar Impressionen von unseren Spielen und Events aus den letzten Jahren.
+          </Typography>
+          <Box sx={{
+            height: '60vh',
+            borderRadius: 3,
+            overflow: 'hidden',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4)',
+            bgcolor: 'rgba(0,0,0,0.2)'
+          }}>
+            <iframe
+              src={kioskUrl}
+              style={{ width: '100%', height: '100%', border: 'none' }}
+              title="Immich Kiosk Random Viewer"
+            />
+          </Box>
+        </Container>
+      </Box>
     </Box>
   );
 }

@@ -1,6 +1,6 @@
 import { useState, use } from 'react';
-import { useNavigate, useLocation, useParams } from 'react-router-dom';
-import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
+import { useNavigate, useParams } from 'react-router-dom';
+import api, { describeError, extractErrorMessage } from '../../helper/api';
 import useSessionDraft from '../../hooks/useSessionDraft';
 
 // Quill
@@ -37,18 +37,12 @@ import { isEmptyHtml } from '../../helper/forumQuote';
 /** Longest post title (kept short so titles fit in lists and breadcrumbs). */
 const TITLE_MAX_LENGTH = 50;
 
-/**
- * Writes a new post in a topic: /Forum/Topic/:id/neu. The old address /Forum/Texteditor still
- * works when the topic comes along in the navigation state.
- */
+/** Writes a new post in a topic: /Forum/Topic/:id/neu. */
 export default function TextEditor() {
   const navigate = useNavigate();
-  const location = useLocation();
-  const params = useParams();
+  const { id: topicId } = useParams();
   const alertsManagerRef = use(AlertsContext);
   const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'));
-
-  const topicId = params.id ?? (location.state as { topicId?: number | string } | null)?.topicId;
 
   // Drafts survive an expired session or a login redirect (per topic, this tab only).
   const draftKey = topicId ? `draft:post:${topicId}` : null;
@@ -60,22 +54,26 @@ export default function TextEditor() {
   const [hasPoll, setHasPoll] = useState(false);
   const [pollDialogOpen, setPollDialogOpen] = useState(false);
   const [pollForm, setPollForm] = useState(createEmptyPoll);
+  // What the dialog edits; it only becomes the post's poll with "Speichern".
+  const [pollDraft, setPollDraft] = useState(pollForm);
+
+  const openPollDialog = () => {
+    setPollDraft(pollForm);
+    setPollDialogOpen(true);
+  };
 
   const handleSavePollConfig = () => {
-    const validationError = validatePoll(pollForm);
+    const validationError = validatePoll(pollDraft);
     if (validationError) {
       alertsManagerRef.current?.showAlert('warning', validationError);
       return;
     }
+    setPollForm(pollDraft);
     setPollDialogOpen(false);
     setHasPoll(true);
   };
 
-  const handleCancelPollDialog = () => {
-    setPollDialogOpen(false);
-    // A poll that was never saved is not attached to the post.
-    if (validatePoll(pollForm)) setHasPoll(false);
-  };
+  const handleCancelPollDialog = () => setPollDialogOpen(false);
 
   const handleSavePost = () => {
     if (!title.trim()) {
@@ -115,9 +113,7 @@ export default function TextEditor() {
       })
       .catch(err => {
         console.error(err);
-        const status = getErrorStatus(err) || 500;
-        const data = extractErrorMessage(err) || 'Fehler beim Speichern des Beitrags';
-        setError(`${status}: ${data}`);
+        setError(describeError(err));
         setSaving(false);
       });
   };
@@ -176,7 +172,6 @@ export default function TextEditor() {
                 value={content}
                 onChange={setContent}
                 placeholder="Schreibe deinen Beitrag hier..."
-                autoGrow
                 minHeight={isPhone ? 200 : 300}
               />
             </Box>
@@ -189,7 +184,7 @@ export default function TextEditor() {
                   <Checkbox
                     checked={hasPoll}
                     onChange={(e) => {
-                      if (e.target.checked) setPollDialogOpen(true);
+                      if (e.target.checked) openPollDialog();
                       else setHasPoll(false);
                     }}
                     color="primary"
@@ -198,7 +193,7 @@ export default function TextEditor() {
                 label="Umfrage zu diesem Beitrag hinzufügen"
               />
               {hasPoll && (
-                <Button size="small" startIcon={<PollIcon />} onClick={() => setPollDialogOpen(true)} variant="outlined">
+                <Button size="small" startIcon={<PollIcon />} onClick={openPollDialog} variant="outlined">
                   Umfrage bearbeiten
                 </Button>
               )}
@@ -248,7 +243,7 @@ export default function TextEditor() {
         <DialogTitle sx={{ fontWeight: 'bold' }}>Umfrage erstellen</DialogTitle>
         <DialogContent>
           <Box sx={{ mt: 1 }}>
-            <PollOptionsEditor value={pollForm} onChange={setPollForm} />
+            <PollOptionsEditor value={pollDraft} onChange={setPollDraft} />
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>

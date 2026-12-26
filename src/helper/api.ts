@@ -22,8 +22,6 @@ export interface SessionInfo {
   oidcLinked?: boolean;
   /** Remaining lifetime of the access cookie in ms. */
   accessExpiresIn?: number;
-  /** Expiry of the access cookie (epoch ms, server clock). */
-  accessExpiresAt?: number;
 }
 
 /** Body of an error answer: {"status":"error","code":"...","message":"..."}. */
@@ -31,9 +29,6 @@ export interface ApiErrorBody {
   status?: string;
   code?: string;
   message?: string;
-  details?: string;
-  error?: string;
-  title?: string;
 }
 
 interface AuthBroadcast {
@@ -127,9 +122,7 @@ export function rememberSession(
   { broadcast = false, expired = false }: { broadcast?: boolean; expired?: boolean } = {},
 ): void {
   if (session?.authenticated) {
-    const remaining = typeof session.accessExpiresIn === 'number'
-      ? session.accessExpiresIn
-      : (session.accessExpiresAt ?? Date.now() + 10 * 60 * 1000) - Date.now();
+    const remaining = session.accessExpiresIn ?? 10 * 60 * 1000;
     accessExpiresAt = Date.now() + remaining;
     refreshAt = accessExpiresAt - Math.min(REFRESH_MARGIN_MS, remaining / 2);
     lastSession = session;
@@ -296,13 +289,8 @@ api.interceptors.response.use(
  */
 export function extractErrorMessage(error: unknown): string {
   const data: unknown = isAxiosError(error) ? error.response?.data : undefined;
-  if (!data) return (error as Error | null | undefined)?.message || 'Unbekannter Fehler';
-  if (typeof data === 'string') return data;
-  if (typeof data === 'object') {
-    const body = data as ApiErrorBody;
-    return body.message || body.details || body.error || body.title || JSON.stringify(data);
-  }
-  return String(data);
+  const message = typeof data === 'string' ? data : (data as ApiErrorBody | null | undefined)?.message;
+  return message || (error as Error | null | undefined)?.message || 'Unbekannter Fehler';
 }
 
 export default api;
@@ -315,4 +303,11 @@ export function getErrorStatus(error: unknown): number | undefined {
 /** Response body of a failed request, if there was one. */
 export function getErrorData<T = ApiErrorBody | string>(error: unknown): T | undefined {
   return isAxiosError(error) ? (error.response?.data as T | undefined) : undefined;
+}
+
+/** Text for an error message: "status: reason"; a request without any answer has no status to show. */
+export function describeError(error: unknown): string {
+  const status = getErrorStatus(error);
+  if (status !== undefined) return `${status}: ${extractErrorMessage(error)}`;
+  return isAxiosError(error) ? 'Keine Verbindung zum Server. Bitte prüfe deine Internetverbindung.' : extractErrorMessage(error);
 }

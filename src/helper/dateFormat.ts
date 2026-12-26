@@ -58,3 +58,6 @@ export function formatWeekdayDate(value: DateInput, long = false): string {
   const date = toDate(value);
   return date ? `${(long ? longWeekdayFmt : weekdayFmt).format(date)}, ${dateFmt.format(date)}` : '';
 }
+
+/** Today's local calendar day as yyyy-MM-dd, the value of a date input. */
+export const todayIso = () => new Date().toLocaleDateString('sv-SE');

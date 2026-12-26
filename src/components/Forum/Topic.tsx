@@ -1,6 +1,6 @@
 import { useState, use, type MouseEvent } from "react";
 import { Link as RouterLink } from "react-router-dom";
-import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
+import api, { describeError } from '../../helper/api';
 
 // Mui
 import Grid from '@mui/material/Grid';
@@ -67,8 +67,7 @@ export default function Topic(props: TopicProps) {
       })
       .catch(error => {
         console.error(error);
-        const status = getErrorStatus(error) || 500;
-        alertsManagerRef.current?.showAlert('error', `${status}: ${extractErrorMessage(error)}`);
+        alertsManagerRef.current?.showAlert('error', describeError(error));
       });
   }
 

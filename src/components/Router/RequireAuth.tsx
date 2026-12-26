@@ -2,8 +2,9 @@ import { useMemo } from "react";
 import { useLocation, Navigate, Outlet } from "react-router-dom";
 import AuthContext from "../../context/AuthProvider";
 import useAuth from "../../context/useAuth";
+import { hasRequiredRole, type Role } from "../../helper/converter";
 
-const RequireAuth = ({ allowedRoles }: { allowedRoles?: readonly string[] }) => {
+const RequireAuth = ({ minRole }: { minRole: Role }) => {
     const context = useAuth();
     const { ready, expiredAuth } = context;
     const location = useLocation();
@@ -17,7 +18,7 @@ const RequireAuth = ({ allowedRoles }: { allowedRoles?: readonly string[] }) => 
     if (!ready) return null;
 
     return (
-        auth.roles && allowedRoles?.includes(auth.roles)
+        hasRequiredRole(auth.roles, minRole)
             // Another account starts with a fresh page.
             ? <AuthContext key={auth.userId} value={pageContext}><Outlet /></AuthContext>
             : auth.isAuthenticated

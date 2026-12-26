@@ -10,7 +10,7 @@ import SendIcon from '@mui/icons-material/Send';
 
 import ForumQuill from './LazyForumQuill';
 import { AlertsContext } from '../utils/AlertsManager';
-import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
+import api, { describeError } from '../../helper/api';
 import { isEmptyHtml, quoteHtml } from '../../helper/forumQuote';
 import useSessionDraft from '../../hooks/useSessionDraft';
 
@@ -69,7 +69,7 @@ export default memo(function ReplyForm({ postId, locked, onSubmitted, ref }: Rep
         setEditorOpen(false);
         onSubmitted(typeof res.data === 'number' ? res.data : null);
       })
-      .catch(err => alertsManagerRef.current?.showAlert('error', `${getErrorStatus(err) || 500}: ${extractErrorMessage(err)}`))
+      .catch(err => alertsManagerRef.current?.showAlert('error', describeError(err)))
       .finally(() => setSubmitting(false));
   };
 
@@ -86,7 +86,7 @@ export default memo(function ReplyForm({ postId, locked, onSubmitted, ref }: Rep
         )}
         <Box sx={{ mb: 2 }}>
           {editorOpen || content ? (
-            <ForumQuill value={content} onChange={setContent} placeholder="Schreibe eine Antwort..." autoGrow />
+            <ForumQuill value={content} onChange={setContent} placeholder="Schreibe eine Antwort..." />
           ) : (
             <Box
               component="button"

@@ -1,5 +1,5 @@
 import { memo, useState, use } from 'react';
-import api, { extractErrorMessage, getErrorStatus, apiUrl } from '../../helper/api';
+import api, { describeError, apiUrl } from '../../helper/api';
 
 // Mui
 import Card from '@mui/material/Card';
@@ -81,9 +81,7 @@ export default memo(function Answer(props: AnswerProps) {
     })
     .catch(error => {
       console.error(error);
-      const status = getErrorStatus(error) || 500;
-      const msg = extractErrorMessage(error);
-      alertsManagerRef.current?.showAlert('error', `${status}: ${msg}`);
+      alertsManagerRef.current?.showAlert('error', describeError(error));
     });
   };
 
@@ -105,9 +103,7 @@ export default memo(function Answer(props: AnswerProps) {
     })
     .catch(error => {
       console.error(error);
-      const status = getErrorStatus(error) || 500;
-      const msg = extractErrorMessage(error);
-      alertsManagerRef.current?.showAlert('error', `${status}: ${msg}`);
+      alertsManagerRef.current?.showAlert('error', describeError(error));
     })
     .finally(() => {
       setSaving(false);
@@ -234,7 +230,6 @@ export default memo(function Answer(props: AnswerProps) {
                   value={editContent}
                   onChange={setEditContent}
                   placeholder="Schreibe deine Antwort..."
-                  autoGrow
                 />
               </Box>
             ) : (

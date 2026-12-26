@@ -1,3 +1,5 @@
+import { euro } from './money';
+
 export interface InventoryFields {
   name: string;
   quantity: number;
@@ -109,7 +111,6 @@ export interface PackingOffer {
   mine: boolean;
 }
 
-const euro = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 const euroUnit = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 6 });
 
 export function packingPrice(value: number | null, perUnit = false): string {

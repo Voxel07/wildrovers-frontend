@@ -59,6 +59,8 @@ export default function ForumSearch() {
     if (!ready || query.trim().length < 2) {
       setHits([]);
       setTotal(0);
+      setLoading(false);
+      setError(null);
       return;
     }
     const controller = new AbortController();

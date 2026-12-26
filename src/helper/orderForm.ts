@@ -1,4 +1,5 @@
 import type { CollectiveOrder, OrderItem } from '../types';
+import { euro } from './money';
 import { linkValue, pollToday, POLL_LINK_MAX_LENGTH, safePollLink } from './pollForm';
 
 // Form model of the collective order dialogs (create, edit) and the overview calculations of
@@ -172,12 +173,8 @@ export function validateOrder(order: OrderForm, closingDateChanged = true): stri
   if (items.length === 0) return 'Bitte gib mindestens einen Artikel ein.';
   if (items.length > MAX_ORDER_ITEMS) return `Eine Sammelbestellung darf höchstens ${MAX_ORDER_ITEMS} Artikel haben.`;
   for (const item of items) {
-    if (item.name.trim().length > ORDER_ITEM_NAME_MAX) {
-      return `Ein Artikelname darf höchstens ${ORDER_ITEM_NAME_MAX} Zeichen lang sein.`;
-    }
-    if (Number.isNaN(parsePrice(item.price))) return `Ungültiger Preis bei „${item.name.trim()}“ (z. B. 12,50).`;
-    const itemLinkError = linkError(item.link, item.name.trim());
-    if (itemLinkError) return itemLinkError;
+    const error = itemError(item);
+    if (error) return error;
   }
   const link = order.link.trim();
   if (link && link.length > POLL_LINK_MAX_LENGTH) return `Der Link darf höchstens ${POLL_LINK_MAX_LENGTH} Zeichen lang sein.`;
@@ -185,8 +182,21 @@ export function validateOrder(order: OrderForm, closingDateChanged = true): stri
   return null;
 }
 
+/** @returns what keeps a named item from being saved, or null */
+export function itemError(item: OrderItemForm): string | null {
+  const name = item.name.trim();
+  if (name.length > ORDER_ITEM_NAME_MAX) return `Ein Artikelname darf höchstens ${ORDER_ITEM_NAME_MAX} Zeichen lang sein.`;
+  if (Number.isNaN(parsePrice(item.price))) return `Ungültiger Preis bei „${name}“ (z. B. 12,50).`;
+  return linkError(item.link, name);
+}
+
+/** A named item as it is sent, without its id. */
+export function itemPayload(item: OrderItemForm) {
+  return { name: item.name.trim(), price: parsePrice(item.price), link: linkValue(item.link) };
+}
+
 /** Error message for an item link that cannot be saved; null when it is empty or fine. */
-export function linkError(text: string, itemName: string): string | null {
+function linkError(text: string, itemName: string): string | null {
   const link = text.trim();
   if (!link) return null;
   if (link.length > POLL_LINK_MAX_LENGTH) return `Der Link bei „${itemName}“ ist zu lang.`;
@@ -203,9 +213,7 @@ export function toOrderPayload(order: OrderForm): OrderPayload {
     link: linkValue(order.link),
     closingDate: order.closingDate,
     allowMemberItems: order.allowMemberItems,
-    items: filledItems(order).map((item) => ({
-      id: item.id, name: item.name.trim(), price: parsePrice(item.price), link: linkValue(item.link),
-    })),
+    items: filledItems(order).map((item) => ({ id: item.id, ...itemPayload(item) })),
     removedItemIds: (order.loadedItemIds ?? []).filter((id) => !listed.has(id)),
   };
 }
@@ -252,7 +260,6 @@ export function groupOrderItems<T extends { name: string }>(items: T[]): Array<I
 /** Money is added up in cents, so sums of prices like 0,10 stay exact. */
 const cents = (price: number | null) => (price == null ? 0 : Math.round(price * 100));
 
-const euro = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 export const formatCents = (value: number) => euro.format(value / 100);
 export const formatPrice = (price: number) => euro.format(price);
 

@@ -37,7 +37,7 @@ function clickedImage(target: EventTarget | null, root: Element): HTMLImageEleme
  * markup directly replaces one read-only Quill editor per post or answer.
  * Images open in a lightbox, showing the full-size upload when the image links to one.
  */
-export default function ForumContent({ html, className }: { html?: string | null; className?: string }) {
+export default function ForumContent({ html }: { html?: string | null }) {
   const clean = useMemo(() => breakableSpaces(DOMPurify.sanitize(html || '', PURIFY_OPTIONS)), [html]);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
 
@@ -54,7 +54,7 @@ export default function ForumContent({ html, className }: { html?: string | null
 
   return (
     <Box
-      className={['quill-viewer', className].filter(Boolean).join(' ')}
+      className="quill-viewer"
       onClick={handleClick}
       sx={{
         // Shown content sits flush with the surrounding card: no editor frame or padding.

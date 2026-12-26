@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, use } from 'react';
+import { useState, use } from 'react';
 import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
 import type { CollectiveOrder, OrderItem } from '../../types';
 
@@ -6,43 +6,30 @@ import type { CollectiveOrder, OrderItem } from '../../types';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Typography from '@mui/material/Typography';
-import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import Chip from '@mui/material/Chip';
-import Tooltip from '@mui/material/Tooltip';
 import Divider from '@mui/material/Divider';
 import Link from '@mui/material/Link';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import Dialog from '@mui/material/Dialog';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
-import TextField from '@mui/material/TextField';
-import Autocomplete from '@mui/material/Autocomplete';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
-import AddIcon from '@mui/icons-material/Add';
-import RemoveIcon from '@mui/icons-material/Remove';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import LockIcon from '@mui/icons-material/Lock';
 import LockOpenIcon from '@mui/icons-material/LockOpen';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import PlaylistAddIcon from '@mui/icons-material/PlaylistAdd';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 
@@ -52,6 +39,10 @@ import { AlertsContext } from '../utils/AlertsManager';
 import ConfirmDialog from '../utils/ConfirmDialog';
 import useDiscardGuard from '../../hooks/useDiscardGuard';
 import OrderItemsEditor from './OrderItemsEditor';
+import OrderItemList from './OrderItemList';
+import OrderShoppingList from './OrderShoppingList';
+import ForOtherDialog from './ForOtherDialog';
+import { dialogPaper } from './dialogPaper';
 import OrderAddItemsDialog from './OrderAddItemsDialog';
 import { OrderHandout, OrderPayments } from './OrderMembers';
 import OrderStatusBar from './OrderStatusBar';
@@ -59,24 +50,10 @@ import OrderDeliveredDialog, { type DeliveredChange } from './OrderDeliveredDial
 import OrderOrderedDialog, { type OrderedChange } from './OrderOrderedDialog';
 import { safePollLink } from '../../helper/pollForm';
 import {
-  formatCents, formatPrice, groupOrderItems, handoutStatus, type ItemGroup, MAX_ORDER_ITEMS, MAX_ORDER_QUANTITY, memberSummaries, orderFromServer, orderTotals,
-  isHandedOut, PAYMENT_LABEL, resetsPayments, seenEntries,
-  shoppingListText, toOrderPayload, validateOrder,
+  formatCents, handoutStatus, MAX_ORDER_ITEMS, memberSummaries, orderFromServer, orderTotals,
+  isHandedOut, PAYMENT_LABEL, resetsPayments, seenEntries, toOrderPayload, validateOrder,
 } from '../../helper/orderForm';
 import { formatDate } from '../../helper/dateFormat';
-
-const dialogPaper = {
-  paper: {
-    sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.08)', borderRadius: { xs: 0, sm: 2 } },
-  },
-};
-
-/** Entry of GET /user/members. */
-interface Member {
-  id: number;
-  userName: string;
-  role: string;
-}
 
 const isoDay = (iso: string) => formatDate(iso) || iso;
 
@@ -115,14 +92,12 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
   const [requestCloseEdit, confirmCloseEdit] = useDiscardGuard(editOpen, editForm, () => setEditOpen(false));
   const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'));
 
-  const members = useMemo(() => memberSummaries(order), [order]);
-  const totals = useMemo(() => orderTotals(order), [order]);
-  const groups = useMemo(() => groupOrderItems(order.items), [order.items]);
+  const members = memberSummaries(order);
+  const totals = orderTotals(order);
   const me = members.find((m) => m.userId === auth.userId) ?? null;
   const myHandout = me ? handoutStatus(order, me.userId) : null;
   const allReceived = myHandout !== null && myHandout.received === myHandout.delivered;
   const link = safePollLink(order.link);
-  const hasPrices = order.items.some((item) => item.price != null);
   const paidMembers = members.filter((m) => m.status === 'PAID').length;
   const anyDelivered = members.some((m) => handoutStatus(order, m.userId).delivered > 0);
   const handedOutMembers = members.filter((m) => isHandedOut(handoutStatus(order, m.userId))).length;
@@ -191,29 +166,16 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
     run(() => api.put<CollectiveOrder>('/forum/order/ordered', change, { params: { order: order.id } }),
       change.ordered ? 'Als bestellt markiert' : 'Markierung entfernt');
 
-  const setPaid = async (userId: number, paid: boolean) => {
-    setBusy(true);
-    try {
-      const { data } = await api.put<CollectiveOrder>('/forum/order/paid',
-        { userId, paid, seen: seenEntries(order, userId) }, { params: { order: order.id } });
-      onChange(data);
-    } catch (error) {
-      showError(error);
-      // The order changed since it was loaded: show the new amount to check.
-      if (getErrorStatus(error) === 409) await reload();
-    } finally {
-      setBusy(false);
-    }
-  };
+  const setPaid = (userId: number, paid: boolean) =>
+    run(() => api.put<CollectiveOrder>('/forum/order/paid',
+      { userId, paid, seen: seenEntries(order, userId) }, { params: { order: order.id } }));
 
   const setDelivered = (change: DeliveredChange) =>
     run(() => api.put<CollectiveOrder>('/forum/order/delivered', change, { params: { order: order.id } }),
       change.delivered ? 'Als geliefert markiert' : 'Markierung entfernt');
 
   const saveOrdered = async (change: OrderedChange) => {
-    const saved = await setOrdered(change);
-    if (saved) setStatusDialog(null);
-    return saved;
+    if (await setOrdered(change)) setStatusDialog(null);
   };
 
   const saveDelivered = async (change: DeliveredChange) => {
@@ -270,288 +232,6 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
     );
     if (saved) setEditOpen(false);
   };
-
-  const handleCopyList = async () => {
-    try {
-      await navigator.clipboard.writeText(shoppingListText(order));
-      alerts.current?.showAlert('success', 'Bestellliste kopiert');
-    } catch {
-      alerts.current?.showAlert('error', 'Kopieren nicht möglich');
-    }
-  };
-
-  // ── Tab "Artikel": sign up ──
-
-  const itemState = (item: OrderItem) => {
-    const mine = item.entries.find((e) => e.userId === auth.userId);
-    const myQuantity = mine?.quantity ?? 0;
-    const lockedByPayment = Boolean(mine?.paid) && !order.canManage;
-    const lockedByOrder = Boolean(item.orderedOn) && !order.canManage;
-    const canChange = (order.canJoin || order.canManage) && !lockedByPayment && !lockedByOrder && !busy;
-    // Members remove items they added while nobody else ordered them; the organizer uses "Bearbeiten".
-    const canRemove = !order.canManage && order.canJoin && item.addedById === auth.userId && !item.orderedOn
-      && item.entries.every((e) => e.userId === auth.userId) && order.items.length > 1;
-    const lockHint = lockedByOrder
-      ? 'Schon bestellt – für Änderungen wende dich an den Organisator'
-      : lockedByPayment
-        ? 'Schon bezahlt – für Änderungen wende dich an den Organisator'
-        : !order.canJoin && !order.canManage ? 'Die Sammelbestellung ist geschlossen' : '';
-    return { myQuantity, canChange, canRemove, lockHint };
-  };
-
-  /** − quantity + for the viewer's own entry, and × for a member's own item. */
-  const renderStepper = (item: OrderItem) => {
-    const { myQuantity, canChange, canRemove, lockHint } = itemState(item);
-    return (
-      <Tooltip title={lockHint}>
-        <Stack direction="row" sx={{ alignItems: 'center', flexShrink: 0, justifyContent: 'flex-end' }}>
-          {canRemove && (
-            <Tooltip title="Von dir hinzugefügt – Artikel entfernen">
-              <IconButton
-                aria-label={`${item.name} entfernen`}
-                size="small"
-                disabled={busy}
-                onClick={() => removeItem(item)}
-                sx={{ mr: 0.5, color: 'text.disabled', '&:hover': { color: 'error.main' } }}
-              >
-                <DeleteOutlineIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          )}
-          <IconButton
-            aria-label={`${item.name}: eins weniger`}
-            size="small"
-            disabled={!canChange || myQuantity === 0}
-            onClick={() => setQuantity(item, myQuantity - 1)}
-          >
-            <RemoveIcon fontSize="small" />
-          </IconButton>
-          <Typography
-            aria-label={`Deine Menge ${item.name}`}
-            sx={{ minWidth: 28, textAlign: 'center', fontWeight: 'bold', color: myQuantity > 0 ? 'primary.main' : 'text.secondary' }}
-          >
-            {myQuantity}
-          </Typography>
-          <IconButton
-            aria-label={`${item.name}: eins mehr`}
-            size="small"
-            color="primary"
-            disabled={!canChange || myQuantity >= MAX_ORDER_QUANTITY}
-            onClick={() => setQuantity(item, myQuantity + 1)}
-          >
-            <AddIcon fontSize="small" />
-          </IconButton>
-        </Stack>
-      </Tooltip>
-    );
-  };
-
-  /** Who ordered how many; the organizer can remove entries. */
-  const renderEntries = (item: OrderItem, sx?: object) => (
-    item.entries.length > 0 && (
-      <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, ...sx }}>
-        {item.entries.map((entry) => (
-          <Chip
-            key={entry.id}
-            size="small"
-            variant={entry.userId === auth.userId ? 'filled' : 'outlined'}
-            color={entry.paid ? 'success' : 'default'}
-            icon={entry.paid ? <CheckCircleIcon /> : undefined}
-            label={`${entry.userName} ×${entry.quantity}`}
-            onDelete={order.canManage && !busy ? () => setQuantity(item, 0, entry.userId) : undefined}
-          />
-        ))}
-      </Stack>
-    )
-  );
-
-  const renderLink = (href: string, label: string, text?: string) => (
-    <Link
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={label}
-      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, fontSize: '0.8125rem', whiteSpace: 'nowrap', verticalAlign: 'middle' }}
-    >
-      <OpenInNewIcon sx={{ fontSize: '1rem' }} />
-      {text}
-    </Link>
-  );
-
-  /** An item without size variants: name, price and who ordered it. */
-  const renderItem = (item: OrderItem) => {
-    const { myQuantity } = itemState(item);
-    const itemLink = safePollLink(item.link ?? null);
-    return (
-      <Box key={item.id} sx={{ py: 1.5 }}>
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-          <Box sx={{ minWidth: 0 }}>
-            <Typography variant="body1" sx={{ fontWeight: myQuantity > 0 ? 'bold' : 'normal', overflowWrap: 'anywhere' }}>
-              {item.name}
-              {itemLink && <> {renderLink(itemLink, `${item.name} im Shop öffnen`, 'Link')}</>}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" component="div">
-              {item.price != null ? `${formatPrice(item.price)} pro Stück · ` : ''}
-              {item.quantity > 0 ? `${item.quantity}× bestellt` : 'Noch nicht bestellt'}
-              {item.addedByName ? ` · von ${item.addedByName}` : ''}
-            </Typography>
-          </Box>
-          {renderStepper(item)}
-        </Stack>
-        {renderEntries(item, { mt: 0.75 })}
-      </Box>
-    );
-  };
-
-  /**
-   * Sizes of one product ("Hose S", "Hose M", …): a header with name, price and link, then one
-   * line per size – a compact table on wider screens, a list on phones.
-   */
-  const renderGroup = (group: ItemGroup<OrderItem>) => {
-    if (group.items.length === 1) return renderItem(group.items[0].item);
-    const items = group.items.map(({ item }) => item);
-    const samePrice = new Set(items.map((item) => item.price)).size === 1;
-    const groupLink = items.map((item) => safePollLink(item.link ?? null)).find(Boolean) ?? null;
-    const pieces = items.reduce((sum, item) => sum + item.quantity, 0);
-    const addedBy = new Set(items.map((item) => item.addedByName ?? ''));
-    const ownLink = (item: OrderItem) => {
-      const itemLink = safePollLink(item.link ?? null);
-      return itemLink && itemLink !== groupLink ? itemLink : null;
-    };
-    const priceText = (item: OrderItem) => (item.price != null ? formatPrice(item.price) : '–');
-    return (
-      <Box key={`group-${items[0].id}`} sx={{ py: 1.5 }}>
-        <Stack direction="row" sx={{ alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.25 }}>
-          <Typography variant="body1" sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}>{group.name}</Typography>
-          {groupLink && renderLink(groupLink, `${group.name} im Shop öffnen`, 'Zum Artikel')}
-        </Stack>
-        <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>
-          {samePrice && items[0].price != null ? `${formatPrice(items[0].price)} pro Stück · ` : ''}
-          {items.length} Größen · {pieces > 0 ? `${pieces}× bestellt` : 'noch nicht bestellt'}
-          {addedBy.size === 1 && items[0].addedByName ? ` · von ${items[0].addedByName}` : ''}
-        </Typography>
-        {isPhone ? (
-          <Stack divider={<Divider flexItem sx={{ borderStyle: 'dashed' }} />}>
-            {group.items.map(({ item, variant }) => {
-              const { myQuantity } = itemState(item);
-              const link = ownLink(item);
-              return (
-                <Box key={item.id} sx={{ py: 0.75 }}>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                    <Typography variant="body2" component="div" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                      <Box component="span" sx={{ fontWeight: 'bold', color: myQuantity > 0 ? 'primary.main' : 'text.primary' }}>
-                        {variant}
-                      </Box>
-                      <Box component="span" sx={{ color: 'text.secondary' }}>
-                        {!samePrice ? ` · ${priceText(item)}` : ''}
-                        {item.quantity > 0 ? ` · ${item.quantity}×` : ''}
-                      </Box>
-                      {link && <> {renderLink(link, `${item.name} im Shop öffnen`)}</>}
-                    </Typography>
-                    {renderStepper(item)}
-                  </Stack>
-                  {renderEntries(item, { mt: 0.5 })}
-                </Box>
-              );
-            })}
-          </Stack>
-        ) : (
-          <Table
-            size="small"
-            aria-label={`Größen von ${group.name}`}
-            sx={{ '& .MuiTableCell-root': { py: 0.5, px: 1, borderColor: 'rgba(255,255,255,0.06)' }, '& tr:last-of-type td': { borderBottom: 0 } }}
-          >
-            <TableHead>
-              <TableRow sx={{ '& th': { color: 'text.secondary', fontSize: '0.75rem' } }}>
-                <TableCell sx={{ width: 72 }}>Größe</TableCell>
-                {!samePrice && <TableCell align="right" sx={{ width: 90 }}>Preis</TableCell>}
-                <TableCell align="right" sx={{ width: 72 }}>Bestellt</TableCell>
-                <TableCell>Wer</TableCell>
-                <TableCell align="right" sx={{ width: 130 }}>Deine Menge</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {group.items.map(({ item, variant }) => {
-                const { myQuantity } = itemState(item);
-                const link = ownLink(item);
-                return (
-                  <TableRow key={item.id} hover>
-                    <TableCell sx={{ fontWeight: 'bold', color: myQuantity > 0 ? 'primary.main' : 'text.primary', whiteSpace: 'nowrap' }}>
-                      {variant}
-                      {link && <> {renderLink(link, `${item.name} im Shop öffnen`)}</>}
-                    </TableCell>
-                    {!samePrice && <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{priceText(item)}</TableCell>}
-                    <TableCell align="right" sx={{ color: item.quantity > 0 ? 'text.primary' : 'text.secondary' }}>
-                      {item.quantity > 0 ? `${item.quantity}×` : '–'}
-                    </TableCell>
-                    <TableCell>{renderEntries(item)}</TableCell>
-                    <TableCell align="right">{renderStepper(item)}</TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-      </Box>
-    );
-  };
-
-  // ── Tab "Bestellliste": what to order ──
-
-  const ordered = order.items.filter((item) => item.quantity > 0);
-  const renderShoppingList = () => (
-    ordered.length === 0 ? (
-      <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>Noch hat niemand etwas bestellt.</Typography>
-    ) : (
-      <>
-        <Box sx={{ overflowX: 'auto' }}>
-          {/* Narrow cells on phones, so all four columns fit without scrolling sideways */}
-          <Table size="small" sx={{ '& .MuiTableCell-root': { px: { xs: 0.75, sm: 2 } } }}>
-            <TableHead>
-              <TableRow>
-                <TableCell>Artikel</TableCell>
-                <TableCell align="right">Menge</TableCell>
-                {hasPrices && (
-                  <TableCell align="right">
-                    <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Einzelpreis</Box>
-                    <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>Preis</Box>
-                  </TableCell>
-                )}
-                {hasPrices && <TableCell align="right">Summe</TableCell>}
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {ordered.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell sx={{ overflowWrap: 'break-word', wordBreak: 'break-word', hyphens: 'auto' }} lang="de">
-                    {item.name}
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 'bold' }}>{item.quantity}</TableCell>
-                  {hasPrices && <TableCell align="right">{item.price != null ? formatPrice(item.price) : '–'}</TableCell>}
-                  {hasPrices && (
-                    <TableCell align="right">{item.price != null ? formatCents(Math.round(item.price * 100) * item.quantity) : '–'}</TableCell>
-                  )}
-                </TableRow>
-              ))}
-              <TableRow>
-                <TableCell sx={{ fontWeight: 'bold' }}>Gesamt</TableCell>
-                <TableCell align="right" sx={{ fontWeight: 'bold' }}>{totals.pieces}</TableCell>
-                {hasPrices && <TableCell />}
-                {hasPrices && <TableCell align="right" sx={{ fontWeight: 'bold' }}>{formatCents(totals.total)}</TableCell>}
-              </TableRow>
-            </TableBody>
-          </Table>
-        </Box>
-        <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mt: 1.5, gap: 1, flexWrap: 'wrap' }}>
-          <Typography variant="caption" color="text.secondary">
-            {members.length} {members.length === 1 ? 'Person' : 'Personen'}
-            {totals.missingPrices ? ' · Artikel ohne Preis sind nicht in der Summe' : ''}
-          </Typography>
-          <Button size="small" startIcon={<ContentCopyIcon />} onClick={handleCopyList}>Liste kopieren</Button>
-        </Stack>
-      </>
-    )
-  );
 
   return (
     <>
@@ -616,9 +296,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
 
           {activeTab === 'items' && (
             <>
-              <Stack divider={<Divider flexItem />}>
-                {groups.map(renderGroup)}
-              </Stack>
+              <OrderItemList order={order} userId={auth.userId} busy={busy} onQuantity={setQuantity} onRemove={removeItem} />
               <Divider sx={{ mb: 1.5 }} />
               <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                 <Typography variant="body2" color="text.secondary">
@@ -652,7 +330,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
               </Stack>
             </>
           )}
-          {activeTab === 'list' && renderShoppingList()}
+          {activeTab === 'list' && <OrderShoppingList order={order} totals={totals} memberCount={members.length} />}
           {activeTab === 'payments' && (
             <OrderPayments order={order} members={members} userId={auth.userId} busy={busy} totals={totals} onPaid={setPaid} />
           )}
@@ -714,9 +392,7 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
           onCancel={() => setAddItemsOpen(false)}
           onInvalid={(message) => alerts.current?.showAlert('warning', message)}
           onSave={async (items) => {
-            const saved = await addItems(items);
-            if (saved) setAddItemsOpen(false);
-            return saved;
+            if (await addItems(items)) setAddItemsOpen(false);
           }}
         />
       )}
@@ -727,15 +403,17 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
           busy={busy}
           onCancel={() => setStatusDialog(null)}
           onInvalid={(message) => alerts.current?.showAlert('warning', message)}
-          onSave={async (change) => {
+          onSave={(change) => {
             const lost = !change.ordered && order.items.some((item) => change.itemIds.includes(item.id) && item.deliveredOn);
-            if (!lost) return saveOrdered(change);
+            if (!lost) {
+              void saveOrdered(change);
+              return;
+            }
             setTakeBack({
               title: 'Bestellung zurücknehmen?',
               message: 'Ein Teil der Artikel ist schon geliefert. Lieferdatum, Ausgabe und Empfangsbestätigungen dieser Artikel gehen dabei verloren.',
               run: () => { void saveOrdered(change); },
             });
-            return false;
           }}
         />
       )}
@@ -782,74 +460,5 @@ export default function OrderWidget({ order, onChange, onDeleted }: OrderWidgetP
         />
       )}
     </>
-  );
-}
-
-interface ForOtherDialogProps {
-  order: CollectiveOrder;
-  busy: boolean;
-  onCancel: () => void;
-  onSave: (item: OrderItem, quantity: number, userId: number) => void;
-}
-
-/** Organizer: sets the quantity of an item for a team member (e.g. someone who asked in person). */
-function ForOtherDialog({ order, busy, onCancel, onSave }: ForOtherDialogProps) {
-  const [members, setMembers] = useState<Member[] | null>(null);
-  const [member, setMember] = useState<Member | null>(null);
-  const [itemId, setItemId] = useState<number | ''>(order.items[0]?.id ?? '');
-  const [quantity, setQuantity] = useState('1');
-
-  // Loaded when the dialog mounts (it is only mounted while open).
-  useEffect(() => {
-    let active = true;
-    api.get<Member[]>('/user/members')
-      .then(({ data }) => {
-        if (active) setMembers([...(data ?? [])].sort((x, y) => x.userName.localeCompare(y.userName, 'de', { sensitivity: 'base' })));
-      })
-      .catch(() => { if (active) setMembers([]); });
-    return () => { active = false; };
-  }, []);
-
-  const item = order.items.find((i) => i.id === itemId) ?? null;
-  const current = item && member ? item.entries.find((e) => e.userId === member.id)?.quantity ?? 0 : 0;
-  const parsed = Number(quantity);
-  const valid = member != null && item != null && Number.isInteger(parsed) && parsed >= 0 && parsed <= MAX_ORDER_QUANTITY;
-
-  return (
-    <Dialog open onClose={onCancel} maxWidth="xs" fullWidth slotProps={dialogPaper}>
-      <DialogTitle sx={{ fontWeight: 'bold', color: 'primary.main' }}>Für Mitglied eintragen</DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2} sx={{ pt: 1 }}>
-          <Autocomplete<Member>
-            options={members ?? []}
-            loading={members === null}
-            value={member}
-            onChange={(_, value) => setMember(value)}
-            getOptionLabel={(o) => o.userName}
-            isOptionEqualToValue={(o, v) => o.id === v.id}
-            renderInput={(params) => <TextField {...params} label="Mitglied" autoFocus />}
-          />
-          <TextField select label="Artikel" value={itemId} onChange={(e) => setItemId(Number(e.target.value))}>
-            {order.items.map((i) => (
-              <MenuItem key={i.id} value={i.id}>{i.name}</MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            type="number"
-            label="Menge"
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-            helperText={member && item ? `Bisher: ${current}. 0 entfernt den Eintrag.` : '0 entfernt den Eintrag.'}
-            slotProps={{ htmlInput: { min: 0, max: MAX_ORDER_QUANTITY, step: 1 } }}
-          />
-        </Stack>
-      </DialogContent>
-      <DialogActions sx={{ p: 2.5 }}>
-        <Button onClick={onCancel} color="inherit">Abbrechen</Button>
-        <Button variant="contained" disabled={!valid || busy} onClick={() => item && member && onSave(item, parsed, member.id)}>
-          Speichern
-        </Button>
-      </DialogActions>
-    </Dialog>
   );
 }

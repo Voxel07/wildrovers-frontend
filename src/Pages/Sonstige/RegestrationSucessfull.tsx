@@ -46,16 +46,11 @@ export default function RegestrationSucessfull() {
         setErrorMsg('');
 
         try {
-            const response = await api.post('/secrets/verify', {
+            await api.post('/secrets/verify', {
                 email: email.trim(),
                 code: code.trim()
             });
-            
-            if (response.status === 200) {
-                setSuccess(true);
-            } else {
-                setErrorMsg(response.data?.message || "Verifizierung fehlgeschlagen.");
-            }
+            setSuccess(true);
         } catch (error) {
             console.error("Verification error:", error);
             setErrorMsg(extractErrorMessage(error));

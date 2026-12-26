@@ -4,6 +4,7 @@ import useAuth from '../../context/useAuth';
 import Tilt from 'react-parallax-tilt';
 import type { User } from '../../types';
 import { toDate } from '../../helper/dateFormat';
+import { hasRequiredRole } from '../../helper/converter';
 import TeamRibbon from '../../components/User/TeamRibbon';
 
 // Material UI
@@ -15,17 +16,8 @@ import {
   Card,
   CardContent,
   Avatar,
-  Chip,
   CircularProgress
 } from '@mui/material';
-
-/** Entry of GET /user/members. */
-interface TeamMember extends User {
-  /** Names of the Frischlinge this member mentors. */
-  mentorOf?: string[];
-  /** Mentor of a Frischling. */
-  mentorName?: string | null;
-}
 
 type RoleGroup = 'vorstand' | 'mitglied' | 'frischling';
 
@@ -37,8 +29,8 @@ const roles: Record<RoleGroup, string> = {
 
 export default function Team() {
   const { auth, ready } = useAuth();
-  const isTeamMember = auth.isAuthenticated && ['Frischling', 'Mitglied', 'Vorstand', 'Admin'].includes(auth.roles ?? '');
-  const [members, setMembers] = useState<TeamMember[]>([]);
+  const isTeamMember = hasRequiredRole(auth.roles, 'Frischling');
+  const [members, setMembers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Names, birthdays and join dates are only sent to team members: load again after login and logout.
@@ -48,7 +40,7 @@ export default function Team() {
     const { signal } = controller;
     setMembers([]);
     setLoading(true);
-    api.get<TeamMember[]>('/user/members', { signal })
+    api.get<User[]>('/user/members', { signal })
       .then(res => {
         if (!signal.aborted) setMembers(res.data);
       })
@@ -97,7 +89,7 @@ export default function Team() {
 
 
 
-  const groupedMembers: Record<RoleGroup, TeamMember[]> = {
+  const groupedMembers: Record<RoleGroup, User[]> = {
     vorstand: members.filter(u => u.role === 'Vorstand' || u.role === 'Admin'),
     mitglied: members.filter(u => u.role === 'Mitglied'),
     frischling: members.filter(u => u.role === 'Frischling')
@@ -228,13 +220,6 @@ export default function Team() {
                               {isTeamMember ? [member.firstName, member.lastName].filter(Boolean).join(' ') : ""}
                             </Typography>
 
-                            {/* Mentors info */}
-                            {roleKey === 'frischling' && member.mentorName && (
-                              <Typography variant="caption" color="secondary.main" sx={{ fontWeight: 'bold', display: 'block', mb: 1.5 }}>
-                                Mentor: {member.mentorName}
-                              </Typography>
-                            )}
-
                             {age && (
                               <Typography variant="body2" color="primary.main" sx={{ fontWeight: 'bold', mb: 1.5 }}>
                                 {age}
@@ -252,26 +237,6 @@ export default function Team() {
                                 {getDuration(member.joinedOn || member.regDate)}
                               </Typography>
                             </Box>
-
-                            {/* Mentoring list for active members */}
-                            {roleKey === 'mitglied' && member.mentorOf && member.mentorOf.length > 0 && (
-                              <Box sx={{ mt: 2, p: 1.5, bgcolor: 'rgba(255, 152, 0, 0.05)', borderLeft: '3px solid', borderColor: 'secondary.main', textAlign: 'left', borderRadius: 1 }}>
-                                <Typography variant="caption" sx={{ fontWeight: 'bold', display: 'block', mb: 0.5, color: 'secondary.main' }}>Mentor von:</Typography>
-                                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                                  {member.mentorOf.map((fName) => (
-                                    <Chip key={fName} label={fName} size="small" variant="filled" sx={{ fontSize: '0.7rem', height: 20, bgcolor: 'rgba(255,255,255,0.08)' }} />
-                                  ))}
-                                </Box>
-                              </Box>
-                            )}
-
-                            {(member.visitedOps ?? 0) > 0 && (
-                              <Box sx={{ mt: 2, p: 1, bgcolor: 'rgba(0,0,0,0.2)', borderRadius: 1, border: '1px dashed rgba(255,255,255,0.1)' }}>
-                                <Typography variant="caption">
-                                  🎖️ Ops besucht: <Typography component="span" variant="caption" color="secondary.main" sx={{ fontWeight: 'bold' }}>{member.visitedOps}</Typography>
-                                </Typography>
-                              </Box>
-                            )}
                           </CardContent>
                         </Card>
                       </Tilt>

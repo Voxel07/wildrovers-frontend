@@ -25,6 +25,7 @@ import BrokenImageOutlinedIcon from '@mui/icons-material/BrokenImageOutlined';
 // Eigene
 import ConfirmDialog from '../utils/ConfirmDialog';
 import { formatDate } from '../../helper/dateFormat';
+import { resizeToJpeg } from '../../helper/image';
 
 /** A receipt (Beleg) of a booking, as listed by GET /treasury. The image is loaded separately. */
 export interface Receipt {
@@ -50,29 +51,10 @@ const SERVER_FORMATS = ['image/jpeg', 'image/png', 'image/gif', 'image/bmp'];
  */
 async function prepareReceipt(file: File): Promise<File> {
   if (SERVER_FORMATS.includes(file.type) && file.size <= MAX_UPLOAD_BYTES) return file;
-  let bitmap: ImageBitmap;
-  try {
-    bitmap = await createImageBitmap(file);
-  } catch {
-    return file;
-  }
-  try {
-    const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return file;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
-    if (!blob) return file;
-    const base = file.name.replace(/\.[^.]*$/, '') || 'beleg';
-    return new File([blob], `${base}.jpg`, { type: 'image/jpeg' });
-  } finally {
-    bitmap.close();
-  }
+  const blob = await resizeToJpeg(file, MAX_EDGE, 0.9);
+  if (!blob) return file;
+  const base = file.name.replace(/\.[^.]*$/, '') || 'beleg';
+  return new File([blob], `${base}.jpg`, { type: 'image/jpeg' });
 }
 
 /**

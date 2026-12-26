@@ -13,15 +13,10 @@ import { useTheme } from '@mui/material/styles';
 
 import type { CollectiveOrder } from '../../types';
 import { DateField } from '../utils/DateFields';
+import { dialogPaper } from './dialogPaper';
 import { POLL_LINK_MAX_LENGTH, pollToday, safePollLink } from '../../helper/pollForm';
 import { orderShipments } from '../../helper/orderForm';
 import { formatDate } from '../../helper/dateFormat';
-
-const dialogPaper = {
-  paper: {
-    sx: { bgcolor: 'background.paper', backgroundImage: 'none', border: '1px solid rgba(255,255,255,0.08)', borderRadius: { xs: 0, sm: 2 } },
-  },
-};
 
 export interface OrderedChange {
   itemIds: number[];
@@ -35,8 +30,7 @@ interface OrderOrderedDialogProps {
   order: CollectiveOrder;
   busy: boolean;
   onCancel: () => void;
-  /** Resolves to true when saved. */
-  onSave: (change: OrderedChange) => Promise<boolean>;
+  onSave: (change: OrderedChange) => void;
   /** Shows a validation message. */
   onInvalid: (message: string) => void;
 }
@@ -55,14 +49,14 @@ export default function OrderOrderedDialog({ order, busy, onCancel, onSave, onIn
   const firstDelivery = order.items.flatMap((item) => item.deliveredOn ?? []).sort()[0];
   const differs = orderShipments(order).filter((shipment) => shipment.orderedOn).length > 1;
 
-  const save = async () => {
+  const save = () => {
     if (!orderedOn) return onInvalid('Bitte gib das Bestelldatum an.');
     if (orderedOn > today) return onInvalid('Das Bestelldatum liegt in der Zukunft.');
     if (firstDelivery && orderedOn > firstDelivery) return onInvalid(`Das Bestelldatum liegt nach der Lieferung am ${formatDate(firstDelivery)}.`);
     const link = trackingLink.trim();
     if (link.length > POLL_LINK_MAX_LENGTH) return onInvalid(`Der Link darf höchstens ${POLL_LINK_MAX_LENGTH} Zeichen lang sein.`);
     if (link && !safePollLink(link)) return onInvalid('Der Sendungslink muss mit http:// oder https:// beginnen.');
-    await onSave({ itemIds: order.items.map((item) => item.id), ordered: true, orderedOn, trackingLink: link || null });
+    onSave({ itemIds: order.items.map((item) => item.id), ordered: true, orderedOn, trackingLink: link || null });
   };
 
   const unmark = () => onSave({ itemIds: marked.map((item) => item.id), ordered: false });

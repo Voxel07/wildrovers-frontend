@@ -1,22 +1,20 @@
-import { lazy, Suspense, forwardRef } from 'react';
+import { lazy, Suspense } from 'react';
 import { Box, CircularProgress } from '@mui/material';
-import type { ForumQuillHandle, ForumQuillProps } from './ForumQuill';
+import type { ForumQuillProps } from './ForumQuill';
 
 // Quill is only downloaded when an editor is actually shown.
 const ForumQuill = lazy(() => import('./ForumQuill'));
 
-const LazyForumQuill = forwardRef<ForumQuillHandle, ForumQuillProps>(function LazyForumQuill(props, ref) {
+export default function LazyForumQuill(props: ForumQuillProps) {
   return (
     <Suspense
       fallback={
-        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 120, height: props.height }}>
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 120 }}>
           <CircularProgress size={24} />
         </Box>
       }
     >
-      <ForumQuill ref={ref} {...props} />
+      <ForumQuill {...props} />
     </Suspense>
   );
-});
-
-export default LazyForumQuill;
+}

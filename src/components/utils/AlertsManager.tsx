@@ -7,14 +7,13 @@ import type { AlertSeverity } from '../../types';
 
 /** Imperative API of the AlertsManager, reached through AlertsContext. */
 export interface AlertsHandle {
-  /** `message` may be a string or an error body ({ message, error, details }). */
-  showAlert: (severity: AlertSeverity, message: unknown) => void;
+  showAlert: (severity: AlertSeverity, message: string) => void;
 }
 
 interface AlertItem {
   id: number;
   severity: AlertSeverity;
-  message: unknown;
+  message: string;
   duration: number;
 }
 
@@ -23,18 +22,6 @@ const AlertsContext = createContext<RefObject<AlertsHandle | null>>({ current: n
 // Errors and warnings usually need reading; confirmations only a glance.
 const DURATION_MS: Record<AlertSeverity, number> = { error: 8000, warning: 6000, info: 4000, success: 4000 };
 const MAX_ALERTS = 5;
-
-/**
- * Format alert messages: handle strings, objects with .message, and fallback to JSON.
- */
-function formatAlertMessage(msg: unknown): string {
-  if (typeof msg === 'string') return msg;
-  if (typeof msg === 'object' && msg !== null) {
-    const body = msg as { message?: string; error?: string; details?: string };
-    return body.message || body.error || body.details || JSON.stringify(msg);
-  }
-  return String(msg);
-}
 
 let nextAlertId = 0;
 
@@ -49,7 +36,7 @@ const AlertsManager = ({ ref }: { ref?: Ref<AlertsHandle> }) => {
     }, []);
 
     // One timeout per alert; the countdown bar is a CSS animation, so nothing re-renders while it runs.
-    const showAlert = useCallback((severity: AlertSeverity, message: unknown) => {
+    const showAlert = useCallback((severity: AlertSeverity, message: string) => {
       const id = ++nextAlertId;
       const duration = DURATION_MS[severity] ?? 4000;
       setAlerts((prevAlerts) => [...prevAlerts, { id, severity, message, duration }].slice(-MAX_ALERTS));
@@ -69,7 +56,7 @@ const AlertsManager = ({ ref }: { ref?: Ref<AlertsHandle> }) => {
           <Slide key={alert.id} direction="left" in={true} mountOnEnter unmountOnExit>
             <div className="alerts-manager__item">
               <Alert severity={alert.severity} onClose={() => removeAlert(alert.id)} sx={{ mb: 1 }}>
-                {formatAlertMessage(alert.message)}
+                {alert.message}
               </Alert>
               <div
                 className={`alerts-manager__progress alerts-manager__progress--${alert.severity}`}

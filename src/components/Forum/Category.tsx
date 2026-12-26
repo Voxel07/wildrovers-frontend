@@ -1,6 +1,6 @@
 import { useState, useEffect, use, useReducer, type MouseEvent } from 'react';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
-import api, { extractErrorMessage, getErrorStatus } from '../../helper/api';
+import api, { describeError, extractErrorMessage } from '../../helper/api';
 
 // MUI
 import Accordion from "@mui/material/Accordion";
@@ -43,7 +43,8 @@ interface CategoryProps {
   topics?: ForumTopic[];
   editCallback: (category: ForumCategory) => void;
   deleteCallback: (category: ForumCategory) => void;
-  onCategoryUpdate?: (category: ForumCategory) => void;
+  /** A topic was added or deleted: the parent owns the category and its topic count. */
+  onCategoryUpdate: (category: ForumCategory) => void;
 }
 
 /** Touch-friendly icon buttons: 44 px on phones, compact on larger screens. */
@@ -57,11 +58,11 @@ export default function Category(props: CategoryProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [state, dispatch] = useReducer(categoryReducer, {
     topics: props.topics ?? [],
-    category: props.vals,
     reloadCount: 0,
     topicsError: null,
   });
-  const { topics, category, reloadCount, topicsError } = state;
+  const { topics, reloadCount, topicsError } = state;
+  const category = props.vals;
 
   const [editingTopic, setEditingTopic] = useState<ForumTopic | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -70,12 +71,8 @@ export default function Category(props: CategoryProps) {
 
   const handleDeleteTopic = (deletedTopic: ForumTopic) => {
     dispatch({ type: 'REMOVE_TOPIC', payload: deletedTopic.id });
-    props.onCategoryUpdate?.(withTopicCount(category, -1));
+    props.onCategoryUpdate(withTopicCount(category, -1));
   };
-
-  useEffect(() => {
-    dispatch({ type: 'SET_CATEGORY', payload: props.vals });
-  }, [props.vals]);
 
   // Topics come from the parent on the first render; only later reloads (after editing a topic)
   // and categories without preloaded topics ask the server. No state is changed here, so the
@@ -109,8 +106,7 @@ export default function Category(props: CategoryProps) {
       })
       .catch(error => {
         console.error(error);
-        const status = getErrorStatus(error) || 500;
-        alertsManagerRef.current?.showAlert('error', `${status}: ${extractErrorMessage(error)}`);
+        alertsManagerRef.current?.showAlert('error', describeError(error));
       });
   }
 
@@ -262,7 +258,7 @@ export default function Category(props: CategoryProps) {
           }}
           onAddTopicSuccess={(realTopic) => {
             dispatch({ type: 'ADD_TOPIC_SUCCESS', payload: realTopic });
-            props.onCategoryUpdate?.(withTopicCount(props.vals, 1));
+            props.onCategoryUpdate(withTopicCount(category, 1));
           }}
           onAddTopicFailure={() => dispatch({ type: 'ADD_TOPIC_FAILURE' })}
           callback={() => setAddOpen(false)}

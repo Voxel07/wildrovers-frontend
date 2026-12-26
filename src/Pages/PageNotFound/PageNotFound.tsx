@@ -5,8 +5,6 @@ import Button from '@mui/material/Button'
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 
-import './PageNotFound.css';
-
 import DeadLink from './DeadLink.jpg';
 
 

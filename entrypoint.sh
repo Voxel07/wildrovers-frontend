@@ -3,8 +3,7 @@ set -eu
 
 echo "Substituting environment variables in index.html..."
 
-CSP_FRAME_SOURCES="${CSP_FRAME_SOURCES}"
-if ! printf '%s' "$CSP_FRAME_SOURCES" | grep -Eq '^https://[A-Za-z0-9._:-]+( https://[A-Za-z0-9._:-]+)*$'; then
+if ! printf '%s' "${CSP_FRAME_SOURCES:-}" | grep -Eq '^https://[A-Za-z0-9._:-]+( https://[A-Za-z0-9._:-]+)*$'; then
   echo "Invalid CSP_FRAME_SOURCES. Use space-separated HTTPS origins without paths." >&2
   exit 1
 fi
@@ -60,7 +59,7 @@ for name in \
   VITE_OPENOBSERVE_INSECURE_HTTP \
   VITE_OPENOBSERVE_ENABLED
 do
-  eval "value=\${$name}"
+  eval "value=\${$name:-}"
   # Escaped twice: for the HTML attribute, then for the replacement side of sed.
   value="$(printf '%s' "$value" | sed -e 's/&/\&amp;/g' -e 's/"/\&quot;/g' -e 's/</\&lt;/g' | sed -e 's/[\\&|]/\\&/g')"
   page="$(printf '%s\n' "$page" | sed "s|PLACEHOLDER_${name}\"|${value}\"|g")"

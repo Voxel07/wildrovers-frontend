@@ -38,7 +38,7 @@ only, or for the board only.
 ### Profile (`/Profil`)
 - Profile photo and background image.
 - Username, name and e-mail; an e-mail change is confirmed with a code sent to the new address.
-- Activity summary: forum posts and answers, events attended, mentor of, and whether this year's
+- Activity summary: forum posts and answers, events attended, and whether this year's
   member fee is paid.
 - **Notifications** per area (events, forum, gallery, and new sign-ups for the board), by e-mail
   (with a daily digest) and/or a personal webhook. The webhook is signed with a secret that can be
@@ -89,7 +89,13 @@ only, or for the board only.
   member's profile, or rejects it with a reason. The board can also mark a payment directly.
 
 ### Rules (`/Regeln`, team members)
-The team's rules: minimum age, team camouflage, play style and more.
+The team's rules: general rules (minimum age, team camouflage, play style and more) and the numbered
+bylaws.
+- Every change is published as a version with an optional change note and effective date; older
+  versions stay readable.
+- Vorstand and Admin edit the rules: publish a new version or correct an existing one.
+- Two versions can be compared, showing what changed.
+- The rules can be downloaded as a PDF.
 
 ### User management (`/Admin/UserManagement`, Vorstand and Admin)
 - Search and edit users; change roles.
@@ -114,6 +120,7 @@ bun run dev              # http://localhost:5173
 | `bun run build` | Type check and production build into `dist/` |
 | `bun run preview` | Serve the production build |
 | `bun run typecheck` | Type check only |
+| `bun run test` | Unit tests in `tests/` |
 | `bun lint` | Bun's built-in linter (needs Bun 1.5; no config or plugins) |
 
 ### Configuration (`.env`)

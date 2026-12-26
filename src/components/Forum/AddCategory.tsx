@@ -1,8 +1,8 @@
 /**
  * This is the Modal to add a new Category
  */
-import { useState, useEffect, use, useMemo, type Ref } from 'react';
-import api, { extractErrorMessage, getErrorData, getErrorStatus } from '../../helper/api';
+import { useState, use, useMemo } from 'react';
+import api, { describeError, extractErrorMessage, getErrorData, getErrorStatus } from '../../helper/api';
 import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
@@ -33,7 +33,6 @@ const RANKS: Choice[] = ['Besucher', 'Frischling', 'Mitglied', 'Vorstand', 'Admi
 const rankChoice = (label: string | null | undefined) => RANKS.find(r => r.label === label) ?? null;
 
 interface AddCategoryProps {
-    ref?: Ref<HTMLDivElement>;
     /** Category to edit; without it a new category is created. */
     categoryToEdit?: ForumCategory | null;
     /** Existing categories, offered as positions. */
@@ -53,8 +52,8 @@ const style = {
     p: { xs: 2.5, sm: 4 },
 };
 
-const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
-    const [state, setState] = useState<{ resCode: number | null; resData: string | null }>({ resCode: null, resData: null });
+const AddCategory = (props: AddCategoryProps) => {
+    const [error, setError] = useState<string | null>(null);
     const alertsManagerRef = use(AlertsContext);
     const { auth } = useAuth();
     // Nobody can choose a role above their own; one that is already set stays selectable.
@@ -97,23 +96,13 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
             .max(35, "Name darf max. 35 Zeichen haben"),
     });
 
-    const { register, handleSubmit: handleFormSubmit, reset, watch, formState: { errors, isSubmitting } } = useForm<CategoryFormValues>({
+    const { register, handleSubmit: handleFormSubmit, watch, formState: { errors, isSubmitting } } = useForm<CategoryFormValues>({
         resolver: yupResolver(validationSchema),
         defaultValues: {
             Name: props.categoryToEdit ? props.categoryToEdit.category : '',
         }
     });
     const categoryName = watch("Name") || "";
-
-    // Reset name if categoryToEdit changes
-    useEffect(() => {
-        reset({
-            Name: props.categoryToEdit ? props.categoryToEdit.category : '',
-        });
-        setChosenPos(undefined);
-        setSelectedValueVis(rankChoice(props.categoryToEdit?.visibility) ?? RANKS[0]);
-        setSelectedPostRole(rankChoice(props.categoryToEdit?.postRole));
-    }, [props.categoryToEdit, reset]);
 
     async function saveCategoryToDB(vals: CategoryFormValues) {
         const isEdit = !!props.categoryToEdit;
@@ -132,37 +121,31 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
         const method = isEdit ? 'post' : 'put';
 
         try {
-            const response = await api({
+            await api({
                 method,
                 url,
                 data
             });
 
-            setState({ resCode: response.status, resData: "" });
+            setError(null);
             alertsManagerRef.current?.showAlert('success', isEdit ? 'Kategorie erfolgreich aktualisiert' : 'Kategorie: ' + vals.Name + ' Erfolgreich erstellt');
 
             props.callback();
             props.onAddCategory();
-            reset({ Name: '' });
-            setChosenPos(undefined);
-            setSelectedValueVis(RANKS[0]);
         } catch (error) {
             console.log(getErrorData(error));
-            const resCode = getErrorStatus(error) ?? 500;
-            let resData: string;
-
-            if (resCode === 401) {
-                resData = "Nicht angemeldet!";
-            } else if (resCode === 403) {
-                resData = extractErrorMessage(error) || "Du bist für diese Aktion nicht berechtigt!";
-            } else if (resCode === 429) {
-                resData = "Zu viele Anfragen — bitte warte einen Moment.";
-                alertsManagerRef.current?.showAlert('warning', resData);
+            const status = getErrorStatus(error);
+            if (status === undefined) {
+                setError(describeError(error));
+            } else if (status === 401) {
+                setError("Nicht angemeldet!");
+            } else if (status === 403) {
+                setError(extractErrorMessage(error) || "Du bist für diese Aktion nicht berechtigt!");
+            } else if (status === 429) {
+                setError("Zu viele Anfragen — bitte warte einen Moment.");
             } else {
-                resData = extractErrorMessage(error) || "Ein Fehler ist aufgetreten.";
+                setError(extractErrorMessage(error) || "Ein Fehler ist aufgetreten.");
             }
-
-            setState({ resCode, resData });
         }
     }
 
@@ -170,101 +153,95 @@ const AddCategory = ({ ref, ...props }: AddCategoryProps) => {
         await saveCategoryToDB(data);
     };
 
-    const { resCode, resData } = state;
-
     return (
-        <div ref={ref} tabIndex={-1}>
-            <Container className="Form-Container" sx={style}>
-                <Typography variant="h6" component="h2" sx={{ mb: 3, fontWeight: 'bold' }}>
-                    {props.categoryToEdit ? 'Kategorie editieren' : 'Neue Kategorie hinzufügen'}
-                </Typography>
-                <form onSubmit={handleFormSubmit(onSubmit)} className="Form">
-                    <TextField
-                        variant="outlined"
-                        label="Name der Kategorie"
-                        error={!!errors.Name}
-                        helperText={errors.Name ? `${errors.Name.message} (${categoryName.length}/35)` : `${categoryName.length}/35`}
-                        // reset() fills the name when editing; the label must move out of the way.
-                        slotProps={{ htmlInput: { maxLength: 35 }, inputLabel: { shrink: categoryName.length > 0 ? true : undefined } }}
-                        {...register("Name")}
-                        sx={{ mb: 3, width: '100%' }}
+        <Container sx={style}>
+            <Typography variant="h6" component="h2" sx={{ mb: 3, fontWeight: 'bold' }}>
+                {props.categoryToEdit ? 'Kategorie editieren' : 'Neue Kategorie hinzufügen'}
+            </Typography>
+            <form onSubmit={handleFormSubmit(onSubmit)} className="Form">
+                <TextField
+                    variant="outlined"
+                    label="Name der Kategorie"
+                    error={!!errors.Name}
+                    helperText={errors.Name ? `${errors.Name.message} (${categoryName.length}/35)` : `${categoryName.length}/35`}
+                    // Editing starts with the name filled in; the label must move out of the way.
+                    slotProps={{ htmlInput: { maxLength: 35 }, inputLabel: { shrink: categoryName.length > 0 ? true : undefined } }}
+                    {...register("Name")}
+                    sx={{ mb: 3, width: '100%' }}
+                />
+                
+                {positionChoices.length > 1 ? (
+                    <Autocomplete
+                        options={positionChoices}
+                        getOptionLabel={(option) => (option ? option.label : "")}
+                        isOptionEqualToValue={(option, value) => option.id === value.id}
+                        onChange={(_event, newValue) => setChosenPos(newValue)}
+                        value={selectedValuePos}
+                        renderInput={(params) => (
+                            <TextField
+                                {...params}
+                                name="Position"
+                                sx={{ mb: 3 }}
+                                label="Reihenfolge"
+                                variant="outlined"
+                            />
+                        )}
                     />
-                    
-                    {positionChoices.length > 1 ? (
-                        <Autocomplete
-                            options={positionChoices}
-                            getOptionLabel={(option) => (option ? option.label : "")}
-                            isOptionEqualToValue={(option, value) => option.id === value.id}
-                            onChange={(_event, newValue) => setChosenPos(newValue)}
-                            value={selectedValuePos}
-                            renderInput={(params) => (
-                                <TextField
-                                    {...params}
-                                    name="Position"
-                                    sx={{ mb: 3 }}
-                                    label="Reihenfolge"
-                                    variant="outlined"
-                                />
-                            )}
+                ) : null}
+
+                <Autocomplete
+                    options={ranksWith(props.categoryToEdit?.visibility)}
+                    disableClearable
+                    getOptionLabel={(option) => option.label}
+                    isOptionEqualToValue={(option, value) => option.label === value.label}
+                    onChange={(_event, newValue) => setSelectedValueVis(newValue)}
+                    value={selectedValueVis}
+                    renderInput={(params) => (
+                        <TextField
+                            {...params}
+                            name="Visibility"
+                            sx={{ mb: 3 }}
+                            label="Sichtbarkeit"
+                            variant="outlined"
                         />
-                    ) : null}
+                    )}
+                />
 
-                    <Autocomplete
-                        options={ranksWith(props.categoryToEdit?.visibility)}
-                        disableClearable
-                        getOptionLabel={(option) => option.label}
-                        isOptionEqualToValue={(option, value) => option.label === value.label}
-                        onChange={(_event, newValue) => setSelectedValueVis(newValue)}
-                        value={selectedValueVis}
-                        renderInput={(params) => (
-                            <TextField
-                                {...params}
-                                name="Visibility"
-                                sx={{ mb: 3 }}
-                                label="Sichtbarkeit"
-                                variant="outlined"
-                            />
-                        )}
-                    />
+                <Autocomplete
+                    options={ranksWith(props.categoryToEdit?.postRole)}
+                    getOptionLabel={(option) => option.label}
+                    isOptionEqualToValue={(option, value) => option.label === value.label}
+                    onChange={(_event, newValue) => setSelectedPostRole(newValue)}
+                    value={selectedPostRole || null}
+                    renderInput={(params) => (
+                        <TextField
+                            {...params}
+                            name="PostRole"
+                            sx={{ mb: 3 }}
+                            label="Wer darf Themen und Beiträge erstellen?"
+                            placeholder="Alle, die die Kategorie sehen"
+                            helperText="Leer lassen für alle mit Lesezugriff. Antworten dürfen alle, die die Kategorie sehen."
+                            slotProps={{ ...params.slotProps, inputLabel: { ...params.slotProps?.inputLabel, shrink: true } }}
+                            variant="outlined"
+                        />
+                    )}
+                />
 
-                    <Autocomplete
-                        options={ranksWith(props.categoryToEdit?.postRole)}
-                        getOptionLabel={(option) => option.label}
-                        isOptionEqualToValue={(option, value) => option.label === value.label}
-                        onChange={(_event, newValue) => setSelectedPostRole(newValue)}
-                        value={selectedPostRole || null}
-                        renderInput={(params) => (
-                            <TextField
-                                {...params}
-                                name="PostRole"
-                                sx={{ mb: 3 }}
-                                label="Wer darf Themen und Beiträge erstellen?"
-                                placeholder="Alle, die die Kategorie sehen"
-                                helperText="Leer lassen für alle mit Lesezugriff. Antworten dürfen alle, die die Kategorie sehen."
-                                slotProps={{ ...params.slotProps, inputLabel: { ...params.slotProps?.inputLabel, shrink: true } }}
-                                variant="outlined"
-                            />
-                        )}
-                    />
-
-                    <Grid container sx={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                        <Button variant="outlined" onClick={props.callback} color="error" sx={{ marginTop: 2 }}>
-                            Abbrechen
-                        </Button>
-                        <Button variant="outlined" disabled={isSubmitting} type="submit" sx={{ marginTop: 2 }}>
-                            {props.categoryToEdit ? 'Speichern' : 'Hinzufügen'}
-                        </Button>
-                    </Grid>
-                </form>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', mt: 2 }}>
-                    <Stack spacing={2}>
-                        {!!resData && resCode !== null && resCode > 200 ? (
-                            <Alert severity="error" style={{ whiteSpace: "pre-wrap" }}>{resData}</Alert>
-                        ) : null}
-                    </Stack>
-                </Box>
-            </Container>
-        </div>
+                <Grid container sx={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Button variant="outlined" onClick={props.callback} color="error" sx={{ marginTop: 2 }}>
+                        Abbrechen
+                    </Button>
+                    <Button variant="outlined" disabled={isSubmitting} type="submit" sx={{ marginTop: 2 }}>
+                        {props.categoryToEdit ? 'Speichern' : 'Hinzufügen'}
+                    </Button>
+                </Grid>
+            </form>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', mt: 2 }}>
+                <Stack spacing={2}>
+                    {error ? <Alert severity="error" style={{ whiteSpace: "pre-wrap" }}>{error}</Alert> : null}
+                </Stack>
+            </Box>
+        </Container>
     );
 };
 

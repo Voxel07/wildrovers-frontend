@@ -5,6 +5,31 @@ All notable changes to the Wild Rovers frontend. The format follows
 
 ## [Unreleased]
 
+Deploy together with the backend of the same release: older frontends use endpoints and fields it no longer has.
+
+### Changed
+- Profile picture and banner are made smaller in the browser before the upload, so large phone photos work too.
+  Transparent areas become white. The same file can be picked again after an error.
+- The landing page shows the current number of members and Frischlinge instead of a fixed one.
+- Error messages come from the backend also when a field is invalid; without a connection a German message appears
+  instead of an invented error 500.
+- "Regeln" is shown only to team members, who are the only ones allowed to open it.
+- Privacy page: the list of stored data matches what is stored.
+- Large components are split into smaller ones (profile, user management, events, Teamkasse, packing lists,
+  collective orders), and helpers that existed several times (money, pictures, account status) only once.
+
+### Removed
+- Mentor, mentees and "Ops besucht" on the team and profile pages. No page ever filled them.
+- The test page `/Forum/Texteditor`, unused styles, logos, scripts and types, and the cleanup of the login cookie of
+  versions before OIDC.
+
+### Fixed
+- Polls: cancelling a new poll discards it. A vote that fails says so.
+- Search: the spinner stops when a search is replaced or fails.
+- Events and gallery: changing the year no longer shows the entries of the year before.
+- Forum: the number of topics changes only once creating or deleting a topic worked.
+- The container starts when an optional `VITE_*` variable is not set.
+
 ## [0.5.2] 26.12.2026
 
 ### Changed

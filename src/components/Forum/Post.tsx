@@ -1,5 +1,5 @@
 import { useState, use } from 'react';
-import api, { extractErrorMessage, getErrorStatus, apiUrl } from '../../helper/api';
+import api, { describeError, apiUrl } from '../../helper/api';
 
 // Mui
 import Grid from '@mui/material/Grid';
@@ -53,13 +53,11 @@ import type { ForumPost, ForumTopic } from '../../types';
 import { touchTarget } from './touchTarget';
 
 interface PostProps {
-    post?: ForumPost | null;
+    post: ForumPost;
     onUpdate?: () => void;
     onDelete?: () => void;
     /** Quotes the post in the reply editor; no quote button without it. */
     onQuote?: () => void;
-    /** Called after a moderator moved the post into another topic. */
-    onMoved?: (topicId: number) => void;
     onAddPoll?: () => void;
     onAddOrder?: () => void;
     /** Whether polls and collective orders are shown below the post. */
@@ -67,14 +65,14 @@ interface PostProps {
     onToggleExtras?: () => void;
 }
 
-export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAddPoll, onAddOrder, extrasVisible, onToggleExtras }: PostProps) {
+export default function Post({ post, onUpdate, onDelete, onQuote, onAddPoll, onAddOrder, extrasVisible, onToggleExtras }: PostProps) {
     const { auth } = useAuth();
     const alertsManagerRef = use(AlertsContext);
     const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'));
 
     const [isEditing, setIsEditing] = useState(false);
-    const [editTitle, setEditTitle] = useState(post?.title ?? '');
-    const [editContent, setEditContent] = useState(post?.content ?? '');
+    const [editTitle, setEditTitle] = useState(post.title);
+    const [editContent, setEditContent] = useState(post.content);
     const [saving, setSaving] = useState(false);
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
@@ -85,16 +83,13 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
     const [moveTarget, setMoveTarget] = useState<ForumTopic | null>(null);
     const [moderating, setModerating] = useState(false);
 
-    if (!post) return null;
-
     const { id, creator, creationDate, creatorPhotoUrl } = post;
     const isCreatorOrAdmin = canManage(auth, post.creatorId);
     const canModerate = auth.userId != null && isModerator(auth.roles);
     const avatarUrl = apiUrl(creatorPhotoUrl);
 
     const showError = (err: unknown) => {
-        const status = getErrorStatus(err) || 500;
-        alertsManagerRef.current?.showAlert('error', `${status}: ${extractErrorMessage(err)}`);
+        alertsManagerRef.current?.showAlert('error', describeError(err));
     };
 
     const handleModeration = (action: 'pin' | 'lock', value: boolean) => {
@@ -130,7 +125,7 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
             .then(() => {
                 alertsManagerRef.current?.showAlert('success', `Beitrag nach „${moveTarget.topic}“ verschoben`);
                 setMoveOpen(false);
-                onMoved?.(moveTarget.id);
+                onUpdate?.();
             })
             .catch(showError)
             .finally(() => setModerating(false));
@@ -152,11 +147,7 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
                 setIsEditing(false);
                 if (onUpdate) onUpdate();
             })
-            .catch(err => {
-                const status = getErrorStatus(err) || 500;
-                const msg = extractErrorMessage(err);
-                alertsManagerRef.current?.showAlert('error', `${status}: ${msg}`);
-            })
+            .catch(showError)
             .finally(() => setSaving(false));
     };
 
@@ -169,11 +160,7 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
                 alertsManagerRef.current?.showAlert('success', 'Beitrag erfolgreich gelöscht');
                 if (onDelete) onDelete();
             })
-            .catch(err => {
-                const status = getErrorStatus(err) || 500;
-                const msg = extractErrorMessage(err);
-                alertsManagerRef.current?.showAlert('error', `${status}: ${msg}`);
-            })
+            .catch(showError)
             .finally(() => setSaving(false));
     };
 
@@ -287,7 +274,6 @@ export default function Post({ post, onUpdate, onDelete, onQuote, onMoved, onAdd
                             <ForumQuill
                                 value={editContent}
                                 onChange={setEditContent}
-                                autoGrow
                                 minHeight={isPhone ? 200 : 300}
                             />
                         </Box>

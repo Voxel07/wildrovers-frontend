@@ -5,10 +5,8 @@ import Box from '@mui/material/Box';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 import Stack from '@mui/material/Stack';
-import { version as packageVersion } from '../../../package.json';
+import { frontendVersion } from '../../helper/version';
 import { API_BASE } from '../../helper/api';
-
-const frontendVersion = import.meta.env.VITE_FRONTEND_VERSION || packageVersion;
 
 const Footer = () => {
   const currentYear = new Date().getFullYear();

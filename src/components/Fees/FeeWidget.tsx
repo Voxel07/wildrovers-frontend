@@ -32,9 +32,9 @@ import AddCircleOutlineOutlinedIcon from '@mui/icons-material/AddCircleOutlineOu
 // Eigene
 import { AlertsContext } from '../utils/AlertsManager';
 import { DateField } from '../utils/DateFields';
-import { formatDate } from '../../helper/dateFormat';
+import { formatDate, todayIso } from '../../helper/dateFormat';
+import { ACCOUNT_LABELS, euro, parseAmount, type Account } from '../../helper/money';
 
-type Account = 'BANK' | 'PAYPAL';
 type Status = 'PAID' | 'PENDING' | 'REJECTED' | 'OPEN';
 
 /** One member on the list (GET /fees/for-post/{postId}). Report details only for the board and oneself. */
@@ -82,7 +82,6 @@ export interface FeesTopicInfo {
   rounds: { id: number; year: number; amount: number; postId: number | null }[];
 }
 
-const ACCOUNT_LABELS: Record<Account, string> = { BANK: 'Bankkonto', PAYPAL: 'PayPal' };
 const STATUS: Record<Status, { label: string; color: 'success' | 'warning' | 'error' | 'default' }> = {
   PAID: { label: 'Bezahlt', color: 'success' },
   PENDING: { label: 'Wartet auf Bestätigung', color: 'warning' },
@@ -90,22 +89,7 @@ const STATUS: Record<Status, { label: string; color: 'success' | 'warning' | 'er
   OPEN: { label: 'Offen', color: 'default' },
 };
 
-const euro = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 const day = (ms: number) => formatDate(ms);
-/** "2026-03-04" → "04.03.2026", like {@link day}. */
-const isoDay = (iso: string) => formatDate(iso) || iso;
-function todayIso(): string {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-/** "30", "12,50" or "12.5" → number; null for anything else. */
-function parseAmount(text: string): number | null {
-  const normalized = text.trim().replace(/\s|€/g, '').replace(',', '.');
-  if (!/^\d{1,7}(\.\d{1,2})?$/.test(normalized)) return null;
-  const value = Number(normalized);
-  return value > 0 ? value : null;
-}
 const amountText = (value: number) => value.toFixed(2).replace('.', ',');
 
 /** What is known about one member's fee, as one line of text. */
@@ -119,7 +103,7 @@ function details(m: MemberFee): string {
       return [
         m.claimedAt ? `Gemeldet am ${day(m.claimedAt)}` : 'Gemeldet',
         m.account ? ACCOUNT_LABELS[m.account] : null,
-        m.paidOn ? `bezahlt am ${isoDay(m.paidOn)}` : null,
+        m.paidOn ? `bezahlt am ${formatDate(m.paidOn)}` : null,
         m.note ? `„${m.note}“` : null,
       ].filter(Boolean).join(' · ');
     case 'REJECTED':

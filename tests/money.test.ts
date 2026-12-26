@@ -1,7 +1,7 @@
 // Unit tests for money related form logic: run with `bun test ./tests`.
 import { describe, expect, test } from 'bun:test';
 
-import { orderFromServer, resetsPayments, seenEntries, toOrderPayload, validateOrder } from '../src/helper/orderForm';
+import { itemError, itemPayload, makeOrderItem, orderFromServer, resetsPayments, seenEntries, toOrderPayload, validateOrder } from '../src/helper/orderForm';
 import { selectedMember } from '../src/helper/treasuryForm';
 import type { CollectiveOrder } from '../src/types';
 
@@ -46,6 +46,17 @@ describe('editing a collective order', () => {
       { itemId: 10, quantity: 2, price: 40 },
       { itemId: 11, quantity: 1, price: null },
     ]);
+  });
+});
+
+describe('a single order item', () => {
+  test('bad prices and links are reported with the item name', () => {
+    expect(itemError(makeOrderItem({ name: 'Hose', price: 'zehn' }))).toContain('Ungültiger Preis bei „Hose“');
+    expect(itemError(makeOrderItem({ name: 'Hose', link: 'ftp://shop' }))).toContain('http://');
+    expect(itemError(makeOrderItem({ name: 'Hose', price: '12,50' }))).toBeNull();
+  });
+  test('is sent trimmed, with the price as a number', () => {
+    expect(itemPayload(makeOrderItem({ name: ' Hose ', price: '12,50 €' }))).toEqual({ name: 'Hose', price: 12.5, link: null });
   });
 });
 

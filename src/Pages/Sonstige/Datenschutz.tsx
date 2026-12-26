@@ -136,8 +136,10 @@ const Datenschutz = () => {
             4. Registrierung &amp; Login
           </Typography>
           <Typography variant="body1" color="text.secondary">
-            Bei der Registrierung werden die von Ihnen angegebenen Daten (Benutzername,
-            E-Mail-Adresse) ausschließlich zur Bereitstellung des Benutzerkontos verwendet.
+            Bei der Registrierung werden die von Ihnen angegebenen Daten (Vor- und Nachname,
+            Benutzername, E-Mail-Adresse und Passwort, dieses nur als Hash) ausschließlich zur
+            Bereitstellung des Benutzerkontos verwendet. Im Profil können Sie freiwillig weitere
+            Angaben machen, etwa Geburtsdatum, Motto, Profil- und Hintergrundbild.
             Eine Weitergabe an Dritte erfolgt nicht.
           </Typography>
           <Typography variant="body1" color="text.secondary" sx={{ mt: 1 }}>

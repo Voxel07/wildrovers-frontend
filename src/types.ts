@@ -2,21 +2,6 @@
 // some endpoints fill in) are optional. Dates: epoch ms (number) or ISO strings for
 // LocalDate / LocalDateTime values.
 
-export interface Address {
-  id?: number;
-  street?: string | null;
-  state?: string | null;
-  postcode?: number | null;
-  streetNumber?: number | null;
-  addressSupplements?: string | null;
-}
-
-export interface Phone {
-  id?: number;
-  number: string;
-  type?: string | null;
-}
-
 export interface User {
   id: number;
   email?: string | null;
@@ -25,20 +10,17 @@ export interface User {
   lastName?: string | null;
   role?: string | null;
   isActive?: boolean;
-  active?: boolean;
   lastLogin?: number | null;
   /** Last login or session refresh (epoch ms); shown as "zuletzt online". */
   lastSeen?: number | null;
   lastLoginIp?: string | null;
   lastLoginCountry?: string | null;
   regDate?: number | null;
-  address?: Address | null;
   photoUrl?: string | null;
   backgroundUrl?: string | null;
   phrase?: string | null;
   /** yyyy-MM-dd */
   birthday?: string | null;
-  visitedOps?: number | null;
   /** Banner on the team card, set by the user (plain text, at most 15 characters). */
   ribbon?: string | null;
   /** Banner color as #rrggbb; null for the default color. */
@@ -60,9 +42,7 @@ export interface User {
   forumTopicCount?: number;
   forumCategoryCount?: number;
   lastForumActivity?: number | null;
-  phones?: Phone[];
   oidcLinked?: boolean;
-  [key: string]: unknown;
 }
 
 /** GET /user/me?stats=true */
@@ -92,7 +72,6 @@ export interface ForumCategory {
   creator?: string;
   /** Id of the creator (null for removed accounts); ownership is decided by id. */
   creatorId?: number | null;
-  [key: string]: unknown;
 }
 
 /** The most recently active post of a topic (newest post or newest answer). */
@@ -124,7 +103,6 @@ export interface ForumTopic {
   specialType?: string | null;
   /** Set on a topic shown before the server confirmed it. */
   isOptimistic?: boolean;
-  [key: string]: unknown;
 }
 
 export interface ForumPost {
@@ -159,7 +137,6 @@ export interface ForumPost {
   /** Post lists: author and time of the newest answer. */
   lastAnswerCreator?: string | null;
   lastAnswerAt?: number | null;
-  [key: string]: unknown;
 }
 
 /** One result of /forum/search: a post matching in itself or in one of its answers. */
@@ -196,7 +173,6 @@ export interface ForumAnswer {
   /** The reader's vote: "LIKE", "DISLIKE" or null. */
   myVote?: 'LIKE' | 'DISLIKE' | null;
   postId?: number;
-  [key: string]: unknown;
 }
 
 export interface PollOption {
@@ -210,8 +186,6 @@ export interface PollOption {
   eventId?: number | null;
   /** Optional http(s) link with more information about this option. */
   link?: string | null;
-  voterNames?: string[] | null;
-  [key: string]: unknown;
 }
 
 export interface Poll {
@@ -227,7 +201,6 @@ export interface Poll {
   creatorId?: number | null;
   closingDate?: string | null;
   closed?: boolean;
-  [key: string]: unknown;
 }
 
 /** One member's quantity of an item in a collective order. */
@@ -295,7 +268,6 @@ export interface EventAttendance {
   status: AttendanceStatus | string;
   userId?: number;
   userName?: string;
-  [key: string]: unknown;
 }
 
 export interface WrEvent {
@@ -316,7 +288,6 @@ export interface WrEvent {
   myAttendanceStatus?: AttendanceStatus | null;
   nonRespondents?: string[];
   packingProgress?: PackingProgress | null;
-  [key: string]: unknown;
 }
 
 export interface PackingProgress {
@@ -333,13 +304,11 @@ export interface GalleryEntry {
   date?: string | null;
   location?: string | null;
   creatorName?: string | null;
-  [key: string]: unknown;
 }
 
 /** Severity of a message shown by AlertsManager. */
 export type AlertSeverity = 'success' | 'info' | 'warning' | 'error';
 
-/** Text of one version of the team rules. */
 /**
  * One bylaw section. Its number (§5, §5.1) follows from its place and level in the list; versions
  * from before automatic numbering store it in front of the heading ("§5 Mitgliedsbeitrag").
@@ -354,6 +323,7 @@ export interface TeamRulesBylaw {
   paragraphs: string[];
 }
 
+/** Text of one version of the team rules. */
 export interface TeamRulesContent {
   general: Array<{ title: string; text: string }>;
   bylaws: TeamRulesBylaw[];

@@ -24,14 +24,8 @@ interface SignUpValues {
     passwordWdh: string;
 }
 
-interface SubmitState {
-    resCode: number | null;
-    /** Error message of a failed registration. */
-    resData: string | null;
-}
-
 function SignUpForm() {
-    const [state, setState] = useState<SubmitState>({ resCode: null, resData: null });
+    const [failure, setFailure] = useState<{ status: number; message: string } | null>(null);
     const [signupEnabled, setSignupEnabled] = useState(true);
     const [signupStatusLoading, setSignupStatusLoading] = useState(true);
     const navigate = useNavigate();
@@ -43,24 +37,21 @@ function SignUpForm() {
             .finally(() => setSignupStatusLoading(false));
     }, []);
 
-    const handleSubmit = async (formData: SignUpValues) => {
-        await api.put('/user', {
-            firstName: formData.firstName,
-            lastName: formData.lastName,
-            email: formData.email,
-            userName: formData.userName,
-            password: formData.password
-        })
-        .then(response => {
-            console.log(JSON.stringify(response.data));
-            setState({ resCode: response.status, resData: null });
+    const onSubmit = async (formData: SignUpValues) => {
+        try {
+            await api.put('/user', {
+                firstName: formData.firstName,
+                lastName: formData.lastName,
+                email: formData.email,
+                userName: formData.userName,
+                password: formData.password
+            });
+            setFailure(null);
             navigate("/registrieren/erfolgreich", { replace: true, state: { email: formData.email } });
-        })
-        .catch(error => {
-            console.log("Error during registration:", error);
-            const data = extractErrorMessage(error);
-            setState({ resCode: getErrorStatus(error) || 500, resData: data });
-        });
+        } catch (error) {
+            console.error("Error during registration:", error);
+            setFailure({ status: getErrorStatus(error) || 500, message: extractErrorMessage(error) });
+        }
     };
 
     // Same limits as the backend (UserOrm).
@@ -85,14 +76,8 @@ function SignUpForm() {
         }
     });
 
-    const onSubmit = async (data: SignUpValues) => {
-        await handleSubmit(data);
-    };
-
-    const { resCode, resData } = state;
-
     return (
-        <form onSubmit={handleFormSubmit(onSubmit)} className="Form-Container">
+        <form onSubmit={handleFormSubmit(onSubmit)}>
             <Box sx={{ mb: 3, mt:3, textAlign: 'center' }}>
                 <Typography variant="h4" sx={{ fontFamily: 'Outfit', fontWeight: 800, color: '#f5f5f5', mb: 1 }}>
                     Registrieren
@@ -200,11 +185,11 @@ function SignUpForm() {
                 </Grid>
                 <Grid size={12}>
                     <Stack spacing={2} sx={{ mt: 1 }}>
-                        {!!resData && resCode !== null && resCode > 200 ? (
-                            <Alert severity={resCode === 429 ? 'warning' : 'error'}>
-                                {resData}
+                        {failure && (
+                            <Alert severity={failure.status === 429 ? 'warning' : 'error'}>
+                                {failure.message}
                             </Alert>
-                        ) : null}
+                        )}
                     </Stack>
                 </Grid>
             </Grid>
