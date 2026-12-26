@@ -9,11 +9,11 @@ export function convertTimestamp(ts: number | Date | null | undefined, short = f
   return short ? formatDate(value) : formatDateTime(value, true);
 }
 
+// Creating a formatter is expensive; every answer shows two numbers.
+const compactNumber = new Intl.NumberFormat('en', { notation: 'compact' });
+
 export function formatNumber(number: number): string {
-  return Intl.NumberFormat('en',
-  {
-      notation:'compact'
-  }).format(number);
+  return compactNumber.format(number);
 }
 
 /**

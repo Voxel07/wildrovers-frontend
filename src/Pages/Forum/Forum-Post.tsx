@@ -1,7 +1,6 @@
-import { useEffect, useState, use, useCallback, useReducer, useRef } from 'react';
+import { useDeferredValue, useEffect, useState, use, useCallback, useReducer, useRef } from 'react';
 import { useParams, useNavigate, useLocation, Link as RouterLink } from 'react-router-dom';
 import api, { extractErrorMessage, getErrorData, getErrorStatus } from '../../helper/api';
-import useSessionDraft from '../../hooks/useSessionDraft';
 import useDiscardGuard from '../../hooks/useDiscardGuard';
 
 // Mui
@@ -9,13 +8,11 @@ import Container from '@mui/material/Container';
 import Grid from '@mui/material/Grid';
 import Typography from '@mui/material/Typography';
 import Card from '@mui/material/Card';
-import CardContent from '@mui/material/CardContent';
 import Paper from '@mui/material/Paper';
 import Divider from '@mui/material/Divider';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
-import SendIcon from '@mui/icons-material/Send';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import BackButton from '../../components/Navigation/BackButton';
 import Stack from '@mui/material/Stack';
@@ -33,12 +30,10 @@ import LockIcon from '@mui/icons-material/Lock';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 
-// Quill for Reply Editor
-import ForumQuill from '../../components/Forum/LazyForumQuill';
-
 // Eigene
 import Post from '../../components/Forum/Post';
 import Answer from '../../components/Forum/Answer';
+import ReplyForm, { type ReplyFormHandle } from '../../components/Forum/ReplyForm';
 import PollWidget from '../../components/Forum/PollWidget';
 import OrderSection from '../../components/Forum/OrderSection';
 import EventAttendanceCard from '../../components/Forum/EventAttendanceCard';
@@ -47,7 +42,6 @@ import PollOptionsEditor from '../../components/Forum/PollOptionsEditor';
 import ConfirmDialog from '../../components/utils/ConfirmDialog';
 import WidgetErrorBoundary from '../../components/utils/WidgetErrorBoundary';
 import { createEmptyPoll, toPollPayload, validatePoll } from '../../helper/pollForm';
-import { isEmptyHtml, quoteHtml } from '../../helper/forumQuote';
 import { AlertsContext } from '../../components/utils/AlertsManager';
 import useAuth from '../../context/useAuth';
 import { authorName, canManage, convertTimestamp, hasRequiredRole, isModerator } from '../../helper/converter';
@@ -74,6 +68,8 @@ type FetchAction =
   | { type: 'REVERT_EVENT'; payload: WrEvent };
 
 const ANSWERS_PER_PAGE = 50;
+
+const NO_ANSWERS: ForumAnswer[] = [];
 
 const initialFetchState: FetchState = {
   post: null,
@@ -137,6 +133,8 @@ export default function Forum_Post() {
 
   const [state, dispatch] = useReducer(fetchReducer, initialFetchState);
   const { post, answers, answerTotal, associatedEvents, loading, error } = state;
+  // The post shows at once; its answers follow in the background without blocking the page.
+  const shownAnswers = useDeferredValue(answers, NO_ANSWERS);
   const [answerPage, setAnswerPage] = useState(1);
   const answerPageRef = useRef(1);
   const requestGeneration = useRef(0);
@@ -154,13 +152,7 @@ export default function Forum_Post() {
   const [highlightAnswerId, setHighlightAnswerId] = useState<number | null>(null);
   // Scrolled into view once its answer page is shown.
   const pendingScrollRef = useRef<number | null>(null);
-  const replyEditorRef = useRef<HTMLDivElement | null>(null);
-
-  // Reply State
-  const [replyContent, setReplyContent, clearReplyDraft] = useSessionDraft(`draft:answer:${id}`, '');
-  // The editor (and the Quill bundle) loads on the first click, not for every reader.
-  const [replyEditorOpen, setReplyEditorOpen] = useState(false);
-  const [submittingReply, setSubmittingReply] = useState(false);
+  const replyFormRef = useRef<ReplyFormHandle | null>(null);
 
   // Poll and order state
   const [createPollOpen, setCreatePollOpen] = useState(false);
@@ -300,47 +292,24 @@ export default function Forum_Post() {
     element.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const timer = window.setTimeout(() => setHighlightAnswerId(null), 4000);
     return () => window.clearTimeout(timer);
-  }, [answers, loading, answerScrollTick]);
+  }, [shownAnswers, loading, answerScrollTick]);
 
-  // Once the reply editor is open, the quoted text is in view.
-  const scrollToReplyRef = useRef(false);
-  useEffect(() => {
-    if (!scrollToReplyRef.current || !replyEditorOpen) return;
-    scrollToReplyRef.current = false;
-    replyEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [replyEditorOpen, replyContent]);
-
-  /** Adds a quote of a post or answer to the reply and opens the editor there. */
-  const handleQuote = (author: string | undefined, html: string) => {
-    setReplyContent(isEmptyHtml(replyContent) ? quoteHtml(author, html) : replyContent + quoteHtml(author, html));
-    scrollToReplyRef.current = true;
-    setReplyEditorOpen(true);
-  };
+  // Stable callbacks: the answers are memoised.
+  const reload = useCallback(() => fetchData(true), [fetchData]);
+  const quoteAnswer = useCallback((quoted: ForumAnswer) => {
+    replyFormRef.current?.quote(quoted.creator, quoted.content);
+  }, []);
 
   const showError = (err: unknown) => {
     const status = getErrorStatus(err) || 500;
     alertsManagerRef.current?.showAlert('error', `${status}: ${extractErrorMessage(err)}`);
   };
 
-  const handleReplySubmit = () => {
-    if (isEmptyHtml(replyContent)) {
-      alertsManagerRef.current?.showAlert('warning', 'Bitte gib eine Antwort ein');
-      return;
-    }
-
-    setSubmittingReply(true);
-    api.put<number>('/forum/answer', { content: replyContent }, { params: { post: id } })
-      .then((res) => {
-        alertsManagerRef.current?.showAlert('success', 'Antwort erfolgreich hinzugefügt');
-        clearReplyDraft();
-        setReplyEditorOpen(false);
-        // Reload silently and show the last page, where the new answer is
-        if (typeof res.data === 'number') pendingScrollRef.current = res.data;
-        fetchData(true, Math.max(1, Math.ceil((answerTotal + 1) / ANSWERS_PER_PAGE)));
-      })
-      .catch(showError)
-      .finally(() => setSubmittingReply(false));
-  };
+  /** Reloads silently and shows the last page, where the new answer is. */
+  const handleReplySubmitted = useCallback((answerId: number | null) => {
+    if (answerId != null) pendingScrollRef.current = answerId;
+    fetchData(true, Math.max(1, Math.ceil((answerTotal + 1) / ANSWERS_PER_PAGE)));
+  }, [fetchData, answerTotal]);
 
   const handleClosePollDialog = () => {
     setCreatePollOpen(false);
@@ -469,7 +438,7 @@ export default function Forum_Post() {
         </Box>
         <Divider />
         <Post post={post} onUpdate={() => fetchData(true)} onDelete={() => navigate("/Forum/Topic/" + post.topicId)}
-          onQuote={canReply ? () => handleQuote(post.creator, post.content) : undefined}
+          onQuote={canReply ? () => replyFormRef.current?.quote(post.creator, post.content) : undefined}
           onMoved={() => fetchData(true)}
           onAddPoll={() => setCreatePollOpen(true)} onAddOrder={isLoggedIn ? () => setCreateOrderOpen(true) : undefined}
           extrasVisible={extrasVisible} onToggleExtras={() => setExtrasVisible(v => !v)} />
@@ -543,12 +512,12 @@ export default function Forum_Post() {
       <Grid container spacing={3} sx={{ flexDirection: 'column', flexWrap: 'nowrap' }}>
         {answers.length ? (
           <>
-            {answers.map(answer => (
+            {shownAnswers.map(answer => (
               <Grid key={answer.id}>
                 <Answer
                   answer={answer}
-                  onUpdate={() => fetchData(true)}
-                  onQuote={canReply ? (quoted) => handleQuote(quoted.creator, quoted.content) : undefined}
+                  onUpdate={reload}
+                  onQuote={canReply ? quoteAnswer : undefined}
                   isNew={previousViewedAt != null && answer.creationDate > previousViewedAt && answer.creatorId !== auth.userId}
                   highlighted={highlightAnswerId === answer.id}
                 />
@@ -587,61 +556,8 @@ export default function Forum_Post() {
             </Card>
           </Grid>
         ) : isLoggedIn ? (
-          <Grid sx={{ mt: 4 }} ref={replyEditorRef}>
-            <Card sx={{ border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-              <CardContent>
-                <Typography variant="h6" component="h2" sx={{ fontWeight: 'bold', mb: 2 }}>
-                  Antwort verfassen
-                </Typography>
-                {post.locked && (
-                  <Alert severity="info" icon={<LockIcon />} sx={{ mb: 2 }}>
-                    Der Beitrag ist gesperrt. Als Vorstand kannst du trotzdem antworten.
-                  </Alert>
-                )}
-                <Box sx={{ mb: 2 }}>
-                  {replyEditorOpen || replyContent ? (
-                    <ForumQuill
-                      value={replyContent}
-                      onChange={setReplyContent}
-                      placeholder="Schreibe eine Antwort..."
-                      autoGrow
-                    />
-                  ) : (
-                    <Box
-                      component="button"
-                      type="button"
-                      onClick={() => setReplyEditorOpen(true)}
-                      sx={{
-                        width: '100%',
-                        minHeight: { xs: 120, sm: 192 },
-                        p: 2,
-                        textAlign: 'left',
-                        verticalAlign: 'top',
-                        display: 'block',
-                        cursor: 'text',
-                        font: 'inherit',
-                        fontStyle: 'italic',
-                        color: 'text.secondary',
-                        bgcolor: 'transparent',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        borderRadius: 1,
-                      }}
-                    >
-                      Schreibe eine Antwort...
-                    </Box>
-                  )}
-                </Box>
-                <Button
-                  variant="contained"
-                  color="primary"
-                  endIcon={<SendIcon />}
-                  onClick={handleReplySubmit}
-                  disabled={submittingReply}
-                >
-                  {submittingReply ? "Wird gesendet..." : "Antwort senden"}
-                </Button>
-              </CardContent>
-            </Card>
+          <Grid sx={{ mt: 4 }}>
+            <ReplyForm key={id} ref={replyFormRef} postId={id} locked={Boolean(post.locked)} onSubmitted={handleReplySubmitted} />
           </Grid>
         ) : (
           <Grid sx={{ mt: 4 }}>

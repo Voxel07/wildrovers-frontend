@@ -72,7 +72,7 @@ function App() {
         <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
             <Navbar />
             <AlertsManager ref={alertsManagerRef} />
-            <Box component="main" sx={{ flex: '1 0 auto' }}>
+            <Box component="main" sx={{ flex: '1 0 auto', minHeight: '100vh' }}>
               {/* A page that fails to load or render shows a message instead of blanking the app. */}
               <PageErrorBoundary key={location.pathname}>
               <Suspense fallback={null}>

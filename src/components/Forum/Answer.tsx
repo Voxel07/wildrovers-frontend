@@ -1,4 +1,4 @@
-import { useState, use } from 'react';
+import { memo, useState, use } from 'react';
 import api, { extractErrorMessage, getErrorStatus, apiUrl } from '../../helper/api';
 
 // Mui
@@ -50,7 +50,8 @@ interface AnswerProps {
   highlighted?: boolean;
 }
 
-export default function Answer(props: AnswerProps) {
+/** Memoised: a page shows up to 50 of them, and most changes on the page concern none. */
+export default memo(function Answer(props: AnswerProps) {
   const { auth } = useAuth();
   const alertsManagerRef = use(AlertsContext);
   const { answer, onUpdate, onQuote, isNew, highlighted } = props;
@@ -188,7 +189,7 @@ export default function Answer(props: AnswerProps) {
                       <IconButton aria-label="Weitere Aktionen" size="small" sx={touchTarget} onClick={(e) => setMenuAnchorEl(e.currentTarget)}>
                         <MoreVertIcon fontSize="small" />
                       </IconButton>
-                      <Menu
+                      {menuOpen && <Menu
                         anchorEl={menuAnchorEl}
                         open={menuOpen}
                         onClose={() => setMenuAnchorEl(null)}
@@ -216,7 +217,7 @@ export default function Answer(props: AnswerProps) {
                             Antwort löschen
                           </MenuItem>
                         )}
-                      </Menu>
+                      </Menu>}
                     </>
                   )}
                 </>
@@ -263,13 +264,13 @@ export default function Answer(props: AnswerProps) {
           )}
         </Grid>
       </CardContent>
-      <ConfirmDialog
-        open={confirmOpen}
+      {confirmOpen && <ConfirmDialog
+        open
         title="Antwort löschen?"
         message="Möchtest du diese Antwort wirklich löschen? Das kann nicht rückgängig gemacht werden."
         onConfirm={confirmDelete}
         onCancel={() => setConfirmOpen(false)}
-      />
+      />}
     </Card>
   );
-}
+});

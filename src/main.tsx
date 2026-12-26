@@ -8,7 +8,6 @@ import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import theme from './theme';
-import { DateLocalizationProvider } from './components/utils/DateFields';
 
 import { initTelemetry } from './helper/telemetry';
 
@@ -16,15 +15,13 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <DateLocalizationProvider>
-        <Router>
-          <AuthProvider>
-            <Routes>
-              <Route path="/*" element={<App />} />
-            </Routes>
-          </AuthProvider>
-        </Router>
-      </DateLocalizationProvider>
+      <Router>
+        <AuthProvider>
+          <Routes>
+            <Route path="/*" element={<App />} />
+          </Routes>
+        </AuthProvider>
+      </Router>
     </ThemeProvider>
   </StrictMode>
 );

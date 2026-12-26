@@ -61,7 +61,7 @@ export default function ForumContent({ html, className }: { html?: string | null
         '& .ql-container.ql-snow': { border: 'none' },
         // Long words and links break instead of widening the page.
         '& .ql-editor': { overflowWrap: 'anywhere', padding: 0 },
-        '& .ql-editor img': { cursor: 'zoom-in' },
+        '& .ql-editor img': { cursor: 'zoom-in', maxWidth: '100%', height: 'auto' },
         // Quill's stylesheet loads only with the editor; quotes must look like quotes without it.
         '& .ql-editor blockquote': {
           borderLeft: '4px solid rgba(255, 255, 255, 0.25)',
@@ -75,7 +75,7 @@ export default function ForumContent({ html, className }: { html?: string | null
         {/* Sanitised above with DOMPurify. */}
         <div className="ql-editor" dangerouslySetInnerHTML={{ __html: clean }} />
       </div>
-      <ImageLightbox src={lightbox?.src ?? null} alt={lightbox?.alt} onClose={() => setLightbox(null)} />
+      {lightbox && <ImageLightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />}
     </Box>
   );
 }

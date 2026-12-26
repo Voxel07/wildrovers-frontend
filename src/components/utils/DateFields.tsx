@@ -13,7 +13,7 @@ import { deDE } from '@mui/x-date-pickers/locales';
  * Native date inputs follow the browser's language instead, so an English browser shows
  * mm/dd/yyyy and AM/PM. Values stay the ISO strings the API uses.
  */
-export function DateLocalizationProvider({ children }: { children: ReactNode }) {
+function DateLocalizationProvider({ children }: { children: ReactNode }) {
   return (
     <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={de}
       localeText={deDE.components.MuiLocalizationProvider.defaultProps.localeText}>
@@ -77,7 +77,7 @@ export function DateField({ value, onChange, min, max, label, required, disabled
   helperText, error, name, sx }: DateFieldProps) {
   const [date, handle, toDate] = useIsoValue(value, 'yyyy-MM-dd', onChange);
   return (
-    <DatePicker
+    <DateLocalizationProvider><DatePicker
       label={label}
       value={date}
       onChange={handle}
@@ -89,7 +89,7 @@ export function DateField({ value, onChange, min, max, label, required, disabled
         textField: { required, fullWidth, size, helperText, error, name, sx },
         field: { clearable: true },
       }}
-    />
+    /></DateLocalizationProvider>
   );
 }
 
@@ -107,7 +107,7 @@ export function DateTimeField({ value, onChange, min, label, required, disabled,
   helperText, error, name, sx }: DateTimeFieldProps) {
   const [date, handle, toDate] = useIsoValue(value, "yyyy-MM-dd'T'HH:mm", onChange);
   return (
-    <DateTimePicker
+    <DateLocalizationProvider><DateTimePicker
       label={label}
       value={date}
       onChange={handle}
@@ -119,6 +119,6 @@ export function DateTimeField({ value, onChange, min, label, required, disabled,
         textField: { required, fullWidth, size, helperText, error, name, sx },
         field: { clearable: true },
       }}
-    />
+    /></DateLocalizationProvider>
   );
 }

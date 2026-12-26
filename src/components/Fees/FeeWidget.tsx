@@ -24,7 +24,6 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Alert from '@mui/material/Alert';
-import Skeleton from '@mui/material/Skeleton';
 import WorkspacePremiumIcon from '@mui/icons-material/WorkspacePremium';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
@@ -180,8 +179,8 @@ export default function FeeWidget({ postId }: { postId: number | string }) {
     }
   };
 
-  if (state === 'none') return null;
-  if (state === 'loading') return <Skeleton variant="rounded" height={160} sx={{ mb: 4 }} />;
+  // Nearly every post has no fee list: a placeholder would only appear and vanish again.
+  if (state === 'none' || state === 'loading') return null;
   if (state === 'error' || !round) {
     return (
       <Alert severity="error" sx={{ mb: 4 }} action={<Button color="inherit" size="small" onClick={load}>Erneut versuchen</Button>}>
